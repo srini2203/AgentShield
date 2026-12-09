@@ -1,0 +1,44 @@
+
+services:
+  # FastAPI backend
+  - type: web
+    name: agentshield-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: AGENTSHIELD_ENV
+        value: production
+      - key: AGENTSHIELD_API_TOKEN
+        generateValue: true
+      - key: AGENTSHIELD_DISABLE_REMEDIATION
+        value: "true"
+      - key: AGENTSHIELD_DB_PATH
+        value: /tmp/agentshield.db
+      - key: GEMINI_API_KEY
+        sync: false
+
+  # Streamlit dashboard
+  - type: web
+    name: agentshield-dashboard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run dashboard/streamlit_app.py --server.address 0.0.0.0 --server.port $PORT
+    envVars:
+      - key: AGENTSHIELD_ENV
+        value: production
+      - key: DASHBOARD_PASSWORD
+        generateValue: true
+      - key: AGENTSHIELD_API_TOKEN
+        fromService:
+          type: web
+          name: agentshield-api
+          envVarKey: AGENTSHIELD_API_TOKEN
+      - key: AGENTSHIELD_API_URL
+        fromService:
+          type: web
+          name: agentshield-api
+          envVarKey: RENDER_EXTERNAL_URL

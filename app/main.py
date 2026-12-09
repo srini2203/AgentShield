@@ -3,6 +3,8 @@
 
 import logging
 import time
+import hmac
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -99,6 +101,53 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         version=APP_VERSION,
         lifespan=lifespan,
     )
+    @application.middleware("http")
+    async def protect_api(request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            expected_token = os.environ.get("AGENTSHIELD_API_TOKEN")
+
+            if (
+                os.environ.get("AGENTSHIELD_ENV") == "production"
+                and not expected_token
+            ):
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "API authentication is not configured"},
+                )
+
+            if expected_token:
+                authorization = request.headers.get("Authorization", "")
+                supplied_token = (
+                    authorization.removeprefix("Bearer ").strip()
+                    if authorization.startswith("Bearer ")
+                    else ""
+                )
+
+                if not hmac.compare_digest(supplied_token, expected_token):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "Unauthorized"},
+                    )
+
+        if (
+            os.environ.get("AGENTSHIELD_DISABLE_REMEDIATION", "").lower()
+            == "true"
+            and (
+                request.url.path in {
+                    "/api/approvals",
+                    "/api/approvals/reject",
+                    "/api/remediation/execute",
+                    "/api/reset",
+    }
+    or request.url.path.startswith("/api/incidents/")
+    )
+        ):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Remediation is disabled in hosted demo mode"},
+            )
+
+        return await call_next(request)
 
     application.state.db_path = initialized_db
 

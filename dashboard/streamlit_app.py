@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 import streamlit as st
+import hmac
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -19,11 +20,37 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.database import resolve_db_path
 
+API_HOSTPORT = os.environ.get("AGENTSHIELD_API_HOSTPORT")
 
-DEFAULT_API_BASE_URL = os.environ.get(
-    "AGENTSHIELD_API_URL",
-    "http://127.0.0.1:8000",
+DEFAULT_API_BASE_URL = (
+    os.environ.get("AGENTSHIELD_API_URL")
+    or (
+        f"http://{API_HOSTPORT}"
+        if API_HOSTPORT
+        else "http://127.0.0.1:8000"
+    )
 )
+
+DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD")
+
+if os.environ.get("AGENTSHIELD_ENV") == "production":
+    if not DASHBOARD_PASSWORD:
+        st.error("Dashboard authentication is not configured.")
+        st.stop()
+
+if DASHBOARD_PASSWORD:
+    if not st.session_state.get("agentshield_authenticated", False):
+        st.title("AgentShield")
+        password = st.text_input("Dashboard password", type="password")
+
+        if st.button("Login"):
+            if hmac.compare_digest(password, DASHBOARD_PASSWORD):
+                st.session_state["agentshield_authenticated"] = True
+                st.rerun()
+            else:
+                st.error("Invalid password.")
+
+        st.stop()
 
 SCENARIOS = [
     ("database_failure", "Database Failure", "Simulate a database outage."),
@@ -40,6 +67,9 @@ EVALUATION_FILE = (
     / "security_eval_latest.json"
 )
 
+def _api_headers():
+    token = os.environ.get("AGENTSHIELD_API_TOKEN", "")
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 def _api_get(
     base_url: str,
@@ -51,6 +81,7 @@ def _api_get(
             response = client.get(
                 f"{base_url.rstrip('/')}{path}",
                 params=params,
+                headers=_api_headers(),
             )
 
         if response.status_code >= 400:
@@ -73,7 +104,8 @@ def _api_post(
     try:
         with httpx.Client(timeout=timeout) as client:
             response = client.post(
-                f"{base_url.rstrip('/')}{path}"
+                f"{base_url.rstrip('/')}{path}",
+                headers=_api_headers(),
             )
 
         if response.status_code >= 400:
@@ -777,7 +809,8 @@ def main():
             try:
                 with httpx.Client(timeout=10.0) as client:
                     response = client.get(
-                        f"{base_url.rstrip('/')}/api/demo/request"
+                        f"{base_url.rstrip('/')}/api/demo/request",
+                        headers=_api_headers(),
                     )
 
                 st.session_state["last_demo_result"] = {
