@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ def _get_embeddings():
     )
 
 
+@lru_cache(maxsize=1)
 def _get_collection():
     """Open the persistent Chroma collection lazily."""
     import chromadb
@@ -131,13 +133,11 @@ def ingest_directory(source: str | Path) -> dict[str, Any]:
                 stats["documents_skipped"] += 1
                 continue
 
-            if existing.get("ids"):
-                collection.delete(ids=existing["ids"])
-
             chunks = splitter.split_text(raw_text)
             if not chunks:
                 raise ValueError("Document produced no text chunks.")
 
+            # Generate replacement vectors before mutating the current index.
             vectors = embeddings.embed_documents(chunks)
             category = path.parent.relative_to(root).as_posix()
             if category == ".":
@@ -165,6 +165,12 @@ def ingest_directory(source: str | Path) -> dict[str, Any]:
                 documents=chunks,
                 metadatas=metadatas,
             )
+            stale_ids = [
+                item_id for item_id in existing.get("ids", [])
+                if item_id not in set(ids)
+            ]
+            if stale_ids:
+                collection.delete(ids=stale_ids)
             stats["documents_indexed"] += 1
             stats["chunks_indexed"] += len(chunks)
 
