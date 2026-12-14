@@ -10,6 +10,11 @@ httpx2==2.16.2
 langgraph==1.2.24
 langchain-core==1.8.4
 langchain-google-genai==4.5.2
+langchain-text-splitters>=1.0,<2.0
+
+# RAG document processing and vector storage
+chromadb>=0.5,<2.0
+PyMuPDF>=1.24,<2.0
 
 # MCP integration
 langchain-mcp-adapters==0.3.2

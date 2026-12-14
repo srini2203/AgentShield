@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import APP_VERSION
 from app.agent import investigate_incident
@@ -47,6 +47,7 @@ from app.observability import (
     record_investigation,
 )
 from app.remediation import execute_remediation
+from app.rag.pipeline import get_knowledge_status, search_knowledge
 from app.scenarios import (
     activate_scenario,
     execute_demo_request,
@@ -68,6 +69,11 @@ class RejectionRequest(BaseModel):
 
 class ExecutionRequest(BaseModel):
     approval_id: str
+
+
+class RAGSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int = Field(default=4, ge=1, le=10)
 
 
 def _get_db_path(request: Request) -> Path:
@@ -220,6 +226,33 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         return get_investigation_metrics(
             _get_db_path(request)
         )
+
+    @application.get("/api/rag/status", tags=["RAG"])
+    def api_rag_status() -> dict:
+        """Return vector collection status without exposing document content."""
+        try:
+            return get_knowledge_status()
+        except Exception as exc:
+            logger.exception("Could not read RAG knowledge status")
+            raise HTTPException(
+                status_code=503,
+                detail="RAG knowledge store is unavailable.",
+            ) from exc
+
+    @application.post("/api/rag/search", tags=["RAG"])
+    def api_rag_search(payload: RAGSearchRequest) -> dict:
+        """Search indexed knowledge using the authenticated API."""
+        try:
+            matches = search_knowledge(payload.query, top_k=payload.top_k)
+            return {"matches": matches, "count": len(matches)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.exception("RAG search failed")
+            raise HTTPException(
+                status_code=503,
+                detail="RAG search is temporarily unavailable.",
+            ) from exc
 
     @application.get("/api/demo/request", tags=["Demo"])
     async def api_demo_request(request: Request) -> JSONResponse:

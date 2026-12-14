@@ -12,7 +12,7 @@ __pycache__/
 *$py.class
 .pytest_cache/
 
-# Local SQLite databases
+# Local SQLite databases and local vector index
 data/*.db
 data/*.db-journal
 data/*.db-wal
@@ -27,3 +27,6 @@ data/*.db-shm
 *.log
 .DS_Store
 Thumbs.db
+
+# Local Chroma vector database (rebuild with the RAG ingestion CLI)
+data/rag/

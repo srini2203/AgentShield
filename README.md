@@ -155,6 +155,9 @@ Tracked metrics include:
 AgentShield/
 ├── app/
 │   ├── agent.py
+│   ├── rag/
+│   │   ├── pipeline.py
+│   │   └── ingest.py
 │   ├── approvals.py
 │   ├── database.py
 │   ├── diagnostics.py
@@ -166,6 +169,10 @@ AgentShield/
 │   └── scenarios.py
 ├── dashboard/
 │   └── streamlit_app.py
+├── knowledge_base/
+│   ├── runbooks/
+│   ├── incident_reports/
+│   └── architecture/
 ├── docs/
 │   └── adr/
 │       ├── ADR-01-read-only-mcp-tools.md
@@ -254,6 +261,38 @@ streamlit run dashboard/streamlit_app.py
 ```
 
 Dashboard: http://localhost:8501
+
+## Retrieval-Augmented Generation (RAG)
+
+AgentShield includes an optional knowledge-retrieval layer that supplements live MCP diagnostics with operational runbooks, synthetic incident reports, and architecture notes.
+
+The initial RAG pipeline uses:
+- PDF, Markdown, and TXT document loading.
+- Recursive text chunking with source metadata.
+- Gemini embeddings through the existing Gemini API configuration.
+- Chroma persistent vector storage.
+- Similarity retrieval with source attribution.
+- A LangGraph retrieval node between validated MCP diagnostics and Gemini diagnosis.
+
+Retrieved documents are untrusted reference data. They cannot invoke MCP tools, authorize actions, or replace live diagnostic evidence.
+
+### Index the sample knowledge base
+
+Install dependencies and configure `GEMINI_API_KEY`, then run:
+
+```bash
+python -m app.rag.ingest --source knowledge_base/
+```
+
+The vector collection is stored locally at `data/rag/chroma` by default. Override this with `AGENTSHIELD_VECTOR_DB_PATH`.
+
+Authenticated API endpoints:
+- `GET /api/rag/status`
+- `POST /api/rag/search` with JSON body `{"query":"database connection timeout","top_k":4}`
+
+The dashboard includes a RAG Knowledge tab and displays retrieved sources alongside investigation results.
+
+**Deployment limitation:** local Chroma persistence is suitable for development and testing. Render's current free filesystem is ephemeral, so indexed vectors are not durable across instance replacement or restarts. Configure a durable hosted vector store before relying on hosted RAG data.
 
 ## Testing
 
