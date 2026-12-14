@@ -402,7 +402,7 @@ Current limitations:
 - Prompt-injection resistance is not guaranteed.
 - MCP diagnostic processes run under the same local user identity; there is no separate OS-level isolation.
 - Docker validates patches but does not apply host database changes.
-- API authentication is not implemented; do not expose remediation endpoints publicly.
+- Hosted API routes use Bearer-token authentication and the dashboard has a password gate; this is a demonstration access control, not full multi-user RBAC.
 - The application uses a local SQLite database.
 - Gemini API availability and rate limits can affect investigation execution.
 - Security evaluation covers one model and a limited test set.
