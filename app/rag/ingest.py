@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 
+from dotenv import load_dotenv
+
 from app.rag.pipeline import ingest_directory
 
 
 def main() -> int:
+    load_dotenv()
     parser = argparse.ArgumentParser(
         description="Ingest PDF, Markdown, and TXT files into AgentShield RAG."
     )
