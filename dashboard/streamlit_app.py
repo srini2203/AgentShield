@@ -278,8 +278,84 @@ def _render_diagnosis(result: dict[str, Any]):
         for item in limitations:
             st.markdown(f"- {item}")
 
+    retrieved = result.get("retrieved_knowledge", [])
+    st.markdown("**Retrieved Knowledge (RAG)**")
+    if retrieved:
+        for item in retrieved:
+            with st.expander(
+                f"{item.get('title', 'Knowledge source')} "
+                f"· similarity {item.get('similarity', 0):.2f}"
+            ):
+                st.caption(
+                    f"Source: {item.get('source', 'unknown')} "
+                    f"| Category: {item.get('category', 'general')}"
+                )
+                st.write(item.get("text", ""))
+    else:
+        st.info("No relevant knowledge chunks were retrieved.")
+
     with st.expander("View Raw Diagnostic Evidence"):
         st.json(result.get("diagnostics", {}))
+
+
+def _render_rag_knowledge(base_url):
+    """Display indexed knowledge status and allow authenticated semantic search."""
+    st.subheader("RAG Knowledge Base")
+
+    status, error = _api_get(base_url, "/api/rag/status")
+    if error:
+        st.error(error)
+        return
+
+    cols = st.columns(3)
+    cols[0].metric("Indexed Chunks", status.get("indexed_chunks", 0))
+    cols[1].metric("Embedding Model", status.get("embedding_model", "Unknown"))
+    cols[2].metric("Vector Store", status.get("status", "unknown").upper())
+    st.caption(
+        "Vector storage is currently local. Hosted Render storage is ephemeral "
+        "until a durable vector-store service is configured."
+    )
+
+    query = st.text_input(
+        "Search incident knowledge",
+        max_chars=2000,
+        key="rag_search_query",
+    )
+    if st.button("Search Knowledge Base", key="rag_search_button"):
+        if not query.strip():
+            st.warning("Enter a search query.")
+        else:
+            try:
+                with httpx.Client(timeout=30.0) as client:
+                    response = client.post(
+                        f"{base_url.rstrip('/')}/api/rag/search",
+                        json={"query": query, "top_k": 4},
+                        headers=_api_headers(),
+                    )
+                response.raise_for_status()
+                st.session_state["rag_search_results"] = response.json()
+                st.session_state.pop("rag_search_error", None)
+            except (httpx.HTTPError, ValueError) as exc:
+                st.session_state["rag_search_error"] = str(exc)
+
+    if st.session_state.get("rag_search_error"):
+        st.error(st.session_state["rag_search_error"])
+
+    results = st.session_state.get("rag_search_results", {})
+    matches = results.get("matches", [])
+    if matches:
+        for match in matches:
+            with st.expander(
+                f"{match.get('title', 'Source')} "
+                f"· similarity {match.get('similarity', 0):.2f}"
+            ):
+                st.caption(
+                    f"{match.get('source', 'unknown')} "
+                    f"| {match.get('category', 'general')}"
+                )
+                st.write(match.get("text", ""))
+    elif "rag_search_results" in st.session_state:
+        st.info("No relevant knowledge chunks found.")
 
 
 def _render_overview(health_data, status_data):
@@ -881,6 +957,7 @@ def main():
         "Security",
         "Remediation",
         "Observability",
+        "RAG Knowledge",
     ])
 
     with tabs[0]:
@@ -922,6 +999,9 @@ def main():
         st.divider()
 
         _render_logs_and_deployments(base_url)
+
+    with tabs[5]:
+        _render_rag_knowledge(base_url)
 
     st.divider()
 
