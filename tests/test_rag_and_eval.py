@@ -73,6 +73,7 @@ def test_seed_default_runbooks_and_platform_db_health(tmp_path: Path) -> None:
     health = check_platform_db_health(engine)
     assert health["connected"] is True
     assert health["dialect"] == "sqlite"
+    assert health["schema"] == "main"
 
     outcomes = seed_default_runbooks(engine)
     assert len(outcomes) == 5

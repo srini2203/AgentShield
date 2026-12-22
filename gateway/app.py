@@ -23,6 +23,7 @@ from gateway.service import GatewayService
 from platform_db.models import AuditEvent
 from platform_db.session import check_platform_db_health, init_platform_db, session_scope
 from telemetry.metrics import metrics_response_bytes
+from telemetry.otel import instrument_fastapi_app
 
 
 class ChatMessage(BaseModel):
@@ -90,6 +91,7 @@ def create_gateway_app(
     )
     application.state.engine = db_engine
     application.state.gateway_service = service
+    instrument_fastapi_app(application, "agentshield.gateway.http")
 
     @application.get("/health", tags=["Health"])
     def health() -> dict[str, Any]:

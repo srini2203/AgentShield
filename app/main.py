@@ -47,6 +47,7 @@ from app.observability import (
     record_investigation,
 )
 from app.remediation import execute_remediation
+from telemetry.otel import instrument_fastapi_app
 from app.scenarios import (
     activate_scenario,
     execute_demo_request,
@@ -142,6 +143,8 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         version=APP_VERSION,
         lifespan=lifespan,
     )
+    instrument_fastapi_app(application, "agentshield.application.http")
+
     @application.middleware("http")
     async def protect_api(request: Request, call_next):
         if request.url.path.startswith("/api/"):

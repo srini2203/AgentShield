@@ -22,7 +22,14 @@ def configure_otel(service_name: str = "agentshield-platform") -> trace.Tracer:
         provider = TracerProvider(
             resource=Resource.create({"service.name": service_name})
         )
-        if os.environ.get("OTEL_CONSOLE_EXPORT", "").lower() == "true":
+        endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+        if endpoint:
+            from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+            insecure = os.environ.get("OTEL_EXPORTER_OTLP_INSECURE", "false").lower() == "true"
+            exporter = OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
+            provider.add_span_processor(BatchSpanProcessor(exporter))
+        elif os.environ.get("OTEL_CONSOLE_EXPORT", "").lower() == "true":
             provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
         trace.set_tracer_provider(provider)
         _CONFIGURED = True
@@ -53,3 +60,26 @@ def current_trace_id_hex() -> str | None:
     if ctx and ctx.is_valid:
         return format(ctx.trace_id, "032x")
     return None
+
+
+def instrument_fastapi_app(application, service_name: str) -> None:
+    """Add HTTP server spans and W3C parent-context extraction to a FastAPI app."""
+    @application.middleware("http")
+    async def _trace_http_request(request, call_next):
+        parent = extract_trace_context(dict(request.headers))
+        tracer = get_tracer(service_name)
+        with tracer.start_as_current_span(
+            f"{request.method} {request.url.path}", context=parent
+        ) as span:
+            span.set_attribute("http.request.method", request.method)
+            span.set_attribute("http.route", request.url.path)
+            try:
+                response = await call_next(request)
+                span.set_attribute("http.response.status_code", response.status_code)
+                if response.status_code >= 500:
+                    span.set_attribute("error", True)
+                return response
+            except Exception as exc:
+                span.record_exception(exc)
+                span.set_attribute("error", True)
+                raise

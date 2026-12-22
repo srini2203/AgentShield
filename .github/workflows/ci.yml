@@ -2,9 +2,10 @@ name: AgentShield AI Platform CI
 
 on:
   push:
-    branches: [main, feature/ai-platform]
+    branches: [main, feature/ai-platform, feature/resume-claims-validation]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,8 +37,14 @@ jobs:
       - name: Run deterministic LLMOps evaluation gate (Mode A)
         run: python -m evaluation.platform_eval --mode deterministic --min-pass-rate 0.85
 
+      - name: Run live LLM evaluation gate (Mode B, when credentials are configured)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        if: ${{ env.GEMINI_API_KEY != '' }}
+        run: python -m evaluation.platform_eval --mode live --min-pass-rate 0.70
+
       - name: Run dependency vulnerability scan
-        run: pip-audit --progress-spinner off || true
+        run: pip-audit --progress-spinner off
 
   docker-build-validation:
     runs-on: ubuntu-latest

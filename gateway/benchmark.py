@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from pathlib import Path
 import statistics
 import tempfile
@@ -50,8 +51,17 @@ class _DeterministicBenchmarkAdapter:
         )
 
 
-async def run_gateway_benchmark(iterations: int = 25) -> dict[str, Any]:
-    """Measure gateway overhead, retry, fallback, rate-limit, and accounting."""
+async def run_gateway_benchmark(
+    iterations: int = 100,
+    fallback_trials: int = 20,
+) -> dict[str, Any]:
+    """Measure deterministic gateway overhead and controlled fallback reliability.
+
+    Uses a mock adapter and excludes live model generation. It measures gateway
+    control-plane overhead, not real-provider availability or production SLOs.
+    """
+    if iterations < 20 or fallback_trials < 1:
+        raise ValueError("Use at least 20 latency iterations and one fallback trial.")
     with tempfile.TemporaryDirectory() as tmpdir:
         db_url = f"sqlite:///{(Path(tmpdir) / 'bench.db').as_posix()}"
         engine = init_platform_db(database_url=db_url)
@@ -86,14 +96,24 @@ async def run_gateway_benchmark(iterations: int = 25) -> dict[str, Any]:
             messages=[{"role": "user", "content": "retry-test"}],
         )
 
-        # Fallback test
+        # Repeated controlled fallback trials: primary fails, secondary is healthy.
         adapter.fail_primary_first_n = 0
         adapter.always_fail_primary = True
-        fallback_res = await service.chat_completion(
-            raw_key=raw_key,
-            model="gemini-3.5-flash-lite",
-            messages=[{"role": "user", "content": "fallback-test"}],
-        )
+        fallback_successes = 0
+        fallback_latencies: list[float] = []
+        for trial in range(fallback_trials):
+            fallback_started = time.perf_counter()
+            try:
+                fallback_res = await service.chat_completion(
+                    raw_key=raw_key,
+                    model="gemini-3.5-flash-lite",
+                    messages=[{"role": "user", "content": f"fallback-test-{trial}"}],
+                )
+                if fallback_res["fallback_used"] and fallback_res["provider"] == "ollama":
+                    fallback_successes += 1
+            except RuntimeError:
+                pass
+            fallback_latencies.append((time.perf_counter() - fallback_started) * 1000.0)
 
         # Rate-limit test
         _, limited_key = issue_virtual_key(
@@ -120,16 +140,23 @@ async def run_gateway_benchmark(iterations: int = 25) -> dict[str, Any]:
         engine.dispose()
 
         return {
+            "benchmark_type": "deterministic_mock_provider_no_live_generation",
             "iterations": iterations,
             "overhead_ms": {
                 "mean": round(statistics.mean(latencies), 3),
                 "p50": round(statistics.median(latencies), 3),
-                "p95": round(sorted(latencies)[int(0.95 * len(latencies)) - 1], 3),
+                "p95": round(sorted(latencies)[max(0, math.ceil(0.95 * len(latencies)) - 1)], 3),
                 "min": round(min(latencies), 3),
                 "max": round(max(latencies), 3),
             },
             "retry_verified": retry_res["retry_count"] == 2,
-            "fallback_verified": fallback_res["fallback_used"] is True and fallback_res["provider"] == "ollama",
+            "fallback_trials": fallback_trials,
+            "fallback_successes": fallback_successes,
+            "fallback_success_rate": round(fallback_successes / fallback_trials, 4),
+            "fallback_verified": fallback_successes == fallback_trials,
+            "fallback_latency_ms": {
+                "p95": round(sorted(fallback_latencies)[max(0, math.ceil(0.95 * len(fallback_latencies)) - 1)], 3),
+            },
             "rate_limit_enforced": rl_blocked,
             "token_accounting": usage,
         }
