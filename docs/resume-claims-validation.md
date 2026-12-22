@@ -29,7 +29,7 @@ This document maps the five proposed AgentShield resume bullets to reproducible 
 
 ## 5. PostgreSQL and DevSecOps
 
-- Verify the platform tables are created under PostgreSQL schema `agentshield_platform`, with pgvector enabled.
+- Verify gateway keys/usage, incident investigation records, audit events, and RAG data are persisted under PostgreSQL schema `agentshield_platform`, with pgvector enabled.
 - Run Alembic migrations against PostgreSQL and verify vector similarity queries against the PostgreSQL backend (not SQLite fallback).
 - CI must pass Ruff, pytest, deterministic evaluation, dependency audit, Docker builds, Terraform format/validate, TFLint and Checkov.
 - Record CI wall-clock duration from a completed GitHub Actions run; do not assume a 30-second runtime.
