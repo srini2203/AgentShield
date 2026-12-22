@@ -19,3 +19,8 @@ Platform tables are created under `agentshield_platform`; connections use `searc
 ## Terraform
 
 Modular AWS definitions cover networking, RDS PostgreSQL, KMS/Secrets Manager, and CloudWatch. CI runs formatting, initialization/validation, TFLint, and Checkov. Terraform validation does not deploy infrastructure; deployment requires explicit AWS credentials and an approved plan.
+
+
+## Checkov development-profile exceptions
+
+The Terraform development profile keeps Multi-AZ, enhanced RDS monitoring, full SQL statement logging, and 365-day log retention disabled or constrained to avoid unnecessary cost and avoid recording sensitive query literals. These checks have explicit resource-level Checkov exception comments. Production deployment should review and override these controls according to its availability, retention, and audit requirements. The CI scan must still report zero unexcepted failed checks.
