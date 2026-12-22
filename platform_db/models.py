@@ -28,10 +28,18 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class EmbeddingComparator(TypeDecorator.Comparator):
+    """Expose pgvector cosine distance through the cross-dialect embedding type."""
+
+    def cosine_distance(self, other):
+        return self.expr.op("<=>", return_type=Float)(other)
+
+
 class EmbeddingType(TypeDecorator):
     """Cross-dialect embedding column: pgvector Vector(384) on PostgreSQL, JSON Text on SQLite."""
 
     impl = Text
+    comparator_factory = EmbeddingComparator
     cache_ok = True
 
     def load_dialect_impl(self, dialect):
