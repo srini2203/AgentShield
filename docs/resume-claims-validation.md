@@ -33,3 +33,7 @@ This document maps the five proposed AgentShield resume bullets to reproducible 
 - Run Alembic migrations against PostgreSQL and verify vector similarity queries against the PostgreSQL backend (not SQLite fallback).
 - CI must pass Ruff, pytest, deterministic evaluation, dependency audit, Docker builds, Terraform format/validate, TFLint and Checkov.
 - Record CI wall-clock duration from a completed GitHub Actions run; do not assume a 30-second runtime.
+
+## Dependency audit exception
+
+The CI dependency audit ignores CVE-2026-137940 for Pillow because the upstream advisory has no fixed release at the time of this check. Pillow is currently transitive through the dashboard stack; the project does not use Pillow ImageMath division/modulo operations. Revisit and remove the exception as soon as a fixed Pillow release is available. Pytest is constrained to the patched 9.0.3+ line.
