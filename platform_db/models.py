@@ -176,6 +176,29 @@ class RagChunk(Base):
     )
 
 
+class IncidentRecord(Base):
+    """Persisted incident investigation outcomes and failures."""
+
+    __tablename__ = "incident_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scenario: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    severity: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    incident_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    root_cause: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    evidence: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    proposed_fix: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    duration_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    error_type: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    trace_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, index=True
+    )
+
+
 class EvaluationRun(Base):
     """Historical record of LLMOps evaluation runs (Mode A deterministic & Mode B live)."""
 

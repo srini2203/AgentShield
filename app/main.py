@@ -20,7 +20,7 @@ from app.approvals import (
     init_approvals,
     reject_approval,
 )
-from app.database import init_db
+from app.database import get_active_incidents_from_state, get_app_state, init_db
 from app.diagnostics import (
     get_application_status,
     get_database_health,
@@ -48,6 +48,8 @@ from app.observability import (
 )
 from app.remediation import execute_remediation
 from telemetry.otel import instrument_fastapi_app
+from platform_db.repository import record_incident_record
+from platform_db.session import init_platform_db
 from app.scenarios import (
     activate_scenario,
     execute_demo_request,
@@ -115,6 +117,37 @@ def _audit_safe(
 def _get_db_path(request: Request) -> Path:
     return request.app.state.db_path
 
+
+
+
+def _persist_platform_incident(
+    application: FastAPI,
+    db_path: Path,
+    *,
+    status: str,
+    duration_ms: float,
+    diagnosis: Optional[dict] = None,
+    model: Optional[str] = None,
+    error_type: Optional[str] = None,
+    trace_id: Optional[str] = None,
+) -> None:
+    """Best-effort persistence of investigation outcomes in schema-isolated platform DB."""
+    try:
+        state = get_app_state(db_path)
+        active = get_active_incidents_from_state(state)
+        scenario = ",".join(active) if active else "unspecified"
+        record_incident_record(
+            application.state.platform_engine,
+            scenario=scenario,
+            status=status,
+            duration_ms=duration_ms,
+            diagnosis=diagnosis,
+            model=model,
+            error_type=error_type,
+            trace_id=trace_id,
+        )
+    except Exception:
+        logger.exception("Could not persist platform incident record")
 
 def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
     """Create and configure the AgentShield FastAPI application."""
@@ -194,6 +227,7 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         return await call_next(request)
 
     application.state.db_path = initialized_db
+    application.state.platform_engine = init_platform_db()
 
     @application.get(
         "/health",
@@ -339,6 +373,15 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
                     "Could not persist investigation metrics"
                 )
 
+            _persist_platform_incident(
+                request.app,
+                db_path,
+                status="success",
+                duration_ms=duration_ms,
+                diagnosis=result.get("diagnosis"),
+                model=internal_metrics.get("model"),
+                trace_id=internal_metrics.get("trace_id"),
+            )
             return result
 
         except Exception as exc:
@@ -357,6 +400,14 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
                 logger.exception(
                     "Could not persist failed investigation metrics"
                 )
+
+            _persist_platform_incident(
+                request.app,
+                db_path,
+                status="failure",
+                duration_ms=duration_ms,
+                error_type=type(exc).__name__,
+            )
 
             logger.exception(
                 "AgentShield incident investigation failed"

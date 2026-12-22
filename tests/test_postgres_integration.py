@@ -3,10 +3,13 @@
 import os
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from platform_db.session import check_platform_db_health, init_platform_db
 from rag.service import RagService
+from platform_db.models import IncidentRecord
+from platform_db.repository import record_incident_record
+from platform_db.session import session_scope
 
 
 def test_postgres_schema_migrations_and_pgvector_retrieval() -> None:
@@ -58,4 +61,29 @@ def test_postgres_schema_migrations_and_pgvector_retrieval() -> None:
     )
     assert len(hits) == 1
     assert hits[0]["title"] == "PostgreSQL vector integration runbook"
+
+    record_id = record_incident_record(
+        engine,
+        scenario="database_failure",
+        status="success",
+        duration_ms=42.5,
+        diagnosis={
+            "severity": "HIGH",
+            "incident_summary": "Database connection pool exhausted",
+            "root_cause": "Pool capacity exhausted",
+            "evidence": ["Connection pool usage reached its limit"],
+            "confidence": 0.95,
+            "proposed_fix": "Increase pool capacity after review",
+        },
+        model="gemini-test",
+        trace_id="1" * 32,
+    )
+    with session_scope(engine) as session:
+        persisted = session.execute(
+            select(IncidentRecord).where(IncidentRecord.id == record_id)
+        ).scalar_one()
+        assert persisted.scenario == "database_failure"
+        assert persisted.severity == "HIGH"
+        assert persisted.status == "success"
+        assert persisted.trace_id == "1" * 32
     engine.dispose()
