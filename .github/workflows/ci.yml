@@ -13,6 +13,20 @@ permissions:
 jobs:
   python-quality-and-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentshield
+          POSTGRES_PASSWORD: agentshield_ci
+          POSTGRES_DB: agentshield_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agentshield -d agentshield_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,8 +48,25 @@ jobs:
       - name: Run unit and integration tests
         run: pytest -q
 
+      - name: Verify PostgreSQL schema, migrations, and pgvector retrieval
+        env:
+          PLATFORM_DATABASE_URL: postgresql+psycopg://agentshield:agentshield_ci@localhost:5432/agentshield_ci
+        run: |
+          alembic upgrade head
+          pytest -q tests/test_postgres_integration.py
+
       - name: Run deterministic LLMOps evaluation gate (Mode A)
         run: python -m evaluation.platform_eval --mode deterministic --min-pass-rate 0.85
+
+      - name: Measure gateway overhead and controlled fallback
+        run: python -m gateway.benchmark | tee gateway-benchmark.json
+
+      - name: Upload gateway benchmark evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-benchmark
+          path: gateway-benchmark.json
+          if-no-files-found: error
 
       - name: Run live LLM evaluation gate (Mode B, when credentials are configured)
         env:
@@ -51,6 +82,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
 
       - name: Validate Dockerfiles build
         run: |

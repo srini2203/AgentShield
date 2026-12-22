@@ -18,7 +18,7 @@ def upgrade() -> None:
     bind = op.get_bind()
     is_pg = bind.dialect.name == "postgresql"
     if is_pg:
-        op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        op.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
 
     op.create_table(
         "virtual_api_keys",
