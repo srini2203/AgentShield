@@ -73,6 +73,7 @@ def test_seed_default_runbooks_and_platform_db_health(tmp_path: Path) -> None:
     health = check_platform_db_health(engine)
     assert health["connected"] is True
     assert health["dialect"] == "sqlite"
+    assert health["schema"] == "main"
 
     outcomes = seed_default_runbooks(engine)
     assert len(outcomes) == 5
@@ -161,3 +162,48 @@ def test_deterministic_evaluation_mode_a(tmp_path: Path, monkeypatch) -> None:
     assert report["total_cases"] == 15
     assert report["gate_passed"] is True
     assert report["pass_rate"] >= 0.85
+
+
+
+def test_investigation_outcome_is_persisted_in_platform_database(tmp_path: Path, monkeypatch) -> None:
+    """The incident API persists its diagnosis to the platform-owned database."""
+    from sqlalchemy import select
+
+    from app import main as app_main
+    from platform_db.models import IncidentRecord
+    from platform_db.session import session_scope
+
+    platform_url = f"sqlite:///{(tmp_path / 'platform_incidents.db').as_posix()}"
+    monkeypatch.setenv("PLATFORM_DATABASE_URL", platform_url)
+
+    async def fake_investigate_incident(db_path=None):
+        return {
+            "diagnosis": {
+                "incident_summary": "Database connections exhausted",
+                "severity": "HIGH",
+                "root_cause": "Connection pool saturation",
+                "evidence": ["Pool utilization reached 100 percent"],
+                "confidence": 0.95,
+                "proposed_fix": "Review pool sizing and connection leaks",
+            },
+            "_observability": {
+                "model": "gemini-test",
+                "token_usage": {"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
+                "trace_id": "2" * 32,
+            },
+        }
+
+    monkeypatch.setattr(app_main, "investigate_incident", fake_investigate_incident)
+    application = app_main.create_app(db_path=tmp_path / "app.db")
+    with TestClient(application) as client:
+        response = client.post("/api/investigate")
+        assert response.status_code == 200
+
+    with session_scope(application.state.platform_engine) as session:
+        persisted = session.execute(
+            select(IncidentRecord).where(IncidentRecord.trace_id == "2" * 32)
+        ).scalar_one()
+        assert persisted.status == "success"
+        assert persisted.severity == "HIGH"
+        assert persisted.root_cause == "Connection pool saturation"
+    application.state.platform_engine.dispose()

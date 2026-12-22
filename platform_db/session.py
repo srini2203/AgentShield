@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 from typing import Any, Iterator, Optional
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from platform_db.models import Base
@@ -65,12 +65,25 @@ def session_scope(engine: Engine) -> Iterator[Session]:
         session.close()
 
 
+def _set_platform_search_path(dbapi_connection, _connection_record) -> None:
+    """Keep every pooled PostgreSQL connection inside the platform schema."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SET search_path TO agentshield_platform, public")
+    finally:
+        cursor.close()
+
+
 def init_platform_db(database_url: Optional[str] = None, engine: Optional[Engine] = None) -> Engine:
-    """Initialize platform schema (enabling pgvector when running on PostgreSQL)."""
+    """Initialize the isolated PostgreSQL schema or local SQLite development schema."""
     eng = engine or create_platform_engine(database_url)
     if eng.dialect.name == "postgresql":
+        if not event.contains(eng, "connect", _set_platform_search_path):
+            event.listen(eng, "connect", _set_platform_search_path)
         with eng.begin() as conn:
-            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+            conn.execute(text("CREATE SCHEMA IF NOT EXISTS agentshield_platform"))
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
+            conn.execute(text("SET search_path TO agentshield_platform, public"))
     Base.metadata.create_all(bind=eng)
     return eng
 
@@ -82,16 +95,20 @@ def check_platform_db_health(engine: Engine) -> dict[str, Any]:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
             pgvector_enabled = False
+            schema = "main" if engine.dialect.name == "sqlite" else "public"
             if engine.dialect.name == "postgresql":
                 row = conn.execute(
                     text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
                 ).fetchone()
                 pgvector_enabled = row is not None
+                schema_row = conn.execute(text("SELECT current_schema()")).fetchone()
+                schema = str(schema_row[0]) if schema_row else "unknown"
         latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
         return {
             "connected": True,
             "dialect": engine.dialect.name,
             "pgvector_enabled": pgvector_enabled,
+            "schema": schema,
             "latency_ms": latency_ms,
         }
     except Exception as exc:

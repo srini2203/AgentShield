@@ -1,16 +1,20 @@
 # Observability (`telemetry/` & `monitoring/`)
 
-## Flow
+## Trace and metrics flow
 
-```mermaid
-flowchart LR
-    API["AgentShield API (:8000)"] -->|"W3C traceparent"| GW["LLM Gateway (:8001)"]
-    API -->|"/metrics"| Prom["Prometheus (:9090)"]
-    GW -->|"/metrics"| Prom
-    Prom --> Graf["Grafana (:3000)"]
-```
+- FastAPI API and gateway middleware create HTTP server spans and extract W3C `traceparent` context.
+- The AgentShield gateway client propagates the active trace context to the gateway; gateway inference creates child spans.
+- Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export spans through the OpenTelemetry Collector. Docker Compose routes traces to Jaeger.
+- Prometheus scrapes `/metrics` from the API and gateway; Grafana provisions both Prometheus and Jaeger datasources.
 
-- **OpenTelemetry (`telemetry/otel.py`)**: Propagates W3C `traceparent` headers from `app/gateway_client.py` into `gateway/app.py`, linking agent spans (`agent.investigate_incident`, `agent.gather_evidence`) with gateway spans (`gateway.chat_completion`) and RAG spans (`rag.retrieve`).
-- **Prometheus (`telemetry/metrics.py`)**: Exposes `/metrics` on both services covering gateway requests, latency histograms, retries, fallbacks, rate-limit rejections, tokens, estimated cost, agent investigations, MCP tool calls, and RAG retrieval latency/chunks.
-- **Grafana & Alerts (`monitoring/`)**: Pre-provisioned Prometheus datasource, dashboard (`agentshield-platform.json`), and alert rules (`alerts.yml`).
-- **Privacy**: Spans and metrics never record raw prompts, evidence payloads, or API keys.
+## Local trace UI
+
+Run `docker compose up --build` and open Jaeger at `http://localhost:16686`. Grafana is available at `http://localhost:3000` and Prometheus at `http://localhost:9090`.
+
+## Metrics
+
+The platform exports gateway requests, latency histograms, retries, fallbacks, rate-limit rejections, tokens, estimated cost, agent investigations, MCP tool calls, and RAG retrieval latency/chunks.
+
+## Privacy
+
+Spans and metrics must not record raw prompts, evidence payloads, or API keys. HTTP spans record method, path, status code and exception metadata only.

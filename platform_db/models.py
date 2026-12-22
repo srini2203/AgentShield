@@ -28,10 +28,18 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class EmbeddingComparator(TypeDecorator.Comparator):
+    """Expose pgvector cosine distance through the cross-dialect embedding type."""
+
+    def cosine_distance(self, other):
+        return self.expr.op("<=>", return_type=Float)(other)
+
+
 class EmbeddingType(TypeDecorator):
     """Cross-dialect embedding column: pgvector Vector(384) on PostgreSQL, JSON Text on SQLite."""
 
     impl = Text
+    comparator_factory = EmbeddingComparator
     cache_ok = True
 
     def load_dialect_impl(self, dialect):
@@ -173,6 +181,29 @@ class RagChunk(Base):
 
     __table_args__ = (
         Index("ix_rag_chunks_doc_idx", "document_id", "chunk_index", unique=True),
+    )
+
+
+class IncidentRecord(Base):
+    """Persisted incident investigation outcomes and failures."""
+
+    __tablename__ = "incident_records"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scenario: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    severity: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    incident_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    root_cause: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    evidence: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    proposed_fix: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    duration_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    error_type: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    trace_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, index=True
     )
 
 

@@ -235,3 +235,18 @@ def test_gateway_retries_and_fallback_to_ollama(tmp_path: Path, monkeypatch) -> 
         assert metrics_resp.status_code == 200
         assert "agentshield_gateway_requests_total" in metrics_resp.text
     engine2.dispose()
+
+
+def test_gateway_benchmark_measures_controlled_fallback_reliability() -> None:
+    """Benchmark reports deterministic fallback outcomes, not live provider uptime."""
+    import asyncio
+
+    from gateway.benchmark import run_gateway_benchmark
+
+    report = asyncio.run(run_gateway_benchmark(iterations=20, fallback_trials=5))
+    assert report["benchmark_type"] == "deterministic_mock_provider_no_live_generation"
+    assert report["fallback_trials"] == 5
+    assert report["fallback_successes"] == 5
+    assert report["fallback_success_rate"] == 1.0
+    assert report["fallback_verified"] is True
+    assert report["overhead_ms"]["p95"] >= 0
