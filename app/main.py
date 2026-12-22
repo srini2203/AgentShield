@@ -9,9 +9,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import APP_VERSION
 from app.agent import investigate_incident
@@ -68,6 +68,47 @@ class RejectionRequest(BaseModel):
 
 class ExecutionRequest(BaseModel):
     approval_id: str
+
+
+class RagIngestRequest(BaseModel):
+    source_uri: str = Field(min_length=1, max_length=256)
+    title: str = Field(min_length=1, max_length=256)
+    category: str = Field(default="operations", min_length=1, max_length=64)
+    content: str = Field(min_length=1)
+
+
+class RagQueryRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=3, ge=1, le=10)
+    category: Optional[str] = None
+
+
+def _audit_safe(
+    *,
+    actor: str,
+    event_type: str,
+    resource: str,
+    action: str,
+    decision: str,
+    details: Optional[dict] = None,
+) -> None:
+    """Best-effort audit event persistence without breaking core request flow."""
+    try:
+        from gateway.auth import record_audit_event
+        from platform_db.session import init_platform_db
+
+        engine = init_platform_db()
+        record_audit_event(
+            engine,
+            actor=actor,
+            event_type=event_type,
+            resource=resource,
+            action=action,
+            decision=decision,
+            details=details or {},
+        )
+    except Exception:
+        logger.debug("Audit event skipped", exc_info=True)
 
 
 def _get_db_path(request: Request) -> Path:
@@ -335,12 +376,29 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         request: Request,
     ):
         try:
-            return create_approval(
+            res = create_approval(
                 _get_db_path(request),
                 payload.incident,
                 payload.action,
             )
+            _audit_safe(
+                actor="operator",
+                event_type="remediation_approval",
+                resource=payload.incident,
+                action=payload.action,
+                decision="approved",
+                details={"approval_id": res.get("approval_id")},
+            )
+            return res
         except ValueError as exc:
+            _audit_safe(
+                actor="operator",
+                event_type="remediation_approval",
+                resource=payload.incident,
+                action=payload.action,
+                decision="denied",
+                details={"error": str(exc)},
+            )
             raise HTTPException(
                 status_code=400,
                 detail=str(exc),
@@ -365,6 +423,13 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
                 detail="Pending approval not found",
             )
 
+        _audit_safe(
+            actor="operator",
+            event_type="remediation_approval",
+            resource=payload.approval_id,
+            action="reject",
+            decision="denied",
+        )
         return {"status": "rejected"}
 
     @application.post(
@@ -376,16 +441,41 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         request: Request,
     ):
         try:
-            return execute_remediation(
+            res = execute_remediation(
                 _get_db_path(request),
                 payload.approval_id,
             )
+            _audit_safe(
+                actor="operator",
+                event_type="remediation_execute",
+                resource=payload.approval_id,
+                action="execute",
+                decision="allowed",
+                details={"status": res.get("status") if isinstance(res, dict) else "ok"},
+            )
+            return res
         except ValueError as exc:
+            _audit_safe(
+                actor="operator",
+                event_type="remediation_execute",
+                resource=payload.approval_id,
+                action="execute",
+                decision="denied",
+                details={"error": str(exc)},
+            )
             raise HTTPException(
                 status_code=400,
                 detail=str(exc),
             ) from exc
         except Exception as exc:
+            _audit_safe(
+                actor="operator",
+                event_type="remediation_execute",
+                resource=payload.approval_id,
+                action="execute",
+                decision="failed",
+                details={"error_type": type(exc).__name__},
+            )
             logger.exception(
                 "Remediation validation failed"
             )
@@ -393,6 +483,131 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
                 status_code=500,
                 detail="Remediation validation failed",
             ) from exc
+
+    @application.get("/metrics", tags=["Observability"])
+    def prometheus_metrics() -> Response:
+        """Prometheus exposition endpoint for API, Agent, and RAG metrics."""
+        from telemetry.metrics import metrics_response_bytes
+
+        payload, content_type = metrics_response_bytes()
+        return Response(content=payload, media_type=content_type)
+
+    @application.get("/api/platform/health", tags=["Platform"])
+    def api_platform_health() -> dict:
+        from platform_db.session import check_platform_db_health, init_platform_db
+        from rag.service import RagService
+
+        engine = init_platform_db()
+        db_health = check_platform_db_health(engine)
+        rag = RagService(engine)
+        return {
+            "platform_db": db_health,
+            "rag_documents_count": len(rag.list_documents()),
+            "gateway_url": os.environ.get("AGENTSHIELD_GATEWAY_URL", "embedded"),
+        }
+
+    @application.get("/api/platform/rag/documents", tags=["Platform"])
+    def api_platform_rag_documents() -> dict:
+        from platform_db.session import init_platform_db
+        from rag.service import RagService, seed_default_runbooks
+
+        engine = init_platform_db()
+        rag = RagService(engine)
+        docs = rag.list_documents()
+        if not docs:
+            seed_default_runbooks(engine)
+            docs = rag.list_documents()
+        return {"documents": docs}
+
+    @application.post("/api/platform/rag/ingest", tags=["Platform"])
+    def api_platform_rag_ingest(payload: RagIngestRequest) -> dict:
+        from platform_db.session import init_platform_db
+        from rag.service import RagService
+
+        engine = init_platform_db()
+        rag = RagService(engine)
+        return rag.ingest_document(
+            source_uri=payload.source_uri,
+            title=payload.title,
+            category=payload.category,
+            content=payload.content,
+            actor="api",
+        )
+
+    @application.post("/api/platform/rag/query", tags=["Platform"])
+    def api_platform_rag_query(payload: RagQueryRequest) -> dict:
+        from platform_db.session import init_platform_db
+        from rag.service import RagService, seed_default_runbooks
+
+        engine = init_platform_db()
+        rag = RagService(engine)
+        if not rag.list_documents():
+            seed_default_runbooks(engine)
+        chunks = rag.retrieve(payload.query, top_k=payload.top_k, category=payload.category, actor="api")
+        return {"chunks": chunks}
+
+    @application.get("/api/platform/audit", tags=["Platform"])
+    def api_platform_audit(limit: int = Query(default=50, ge=1, le=200)) -> dict:
+        from sqlalchemy import select
+        from platform_db.models import AuditEvent
+        from platform_db.session import init_platform_db, session_scope
+
+        engine = init_platform_db()
+        with session_scope(engine) as session:
+            rows = session.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)).all()
+            return {
+                "events": [
+                    {
+                        "id": r.id,
+                        "actor": r.actor,
+                        "event_type": r.event_type,
+                        "resource": r.resource,
+                        "action": r.action,
+                        "decision": r.decision,
+                        "details": r.details,
+                        "trace_id": r.trace_id,
+                        "created_at": r.created_at.isoformat(),
+                    }
+                    for r in rows
+                ]
+            }
+
+    @application.get("/api/platform/evaluations", tags=["Platform"])
+    def api_platform_evaluations(limit: int = Query(default=20, ge=1, le=100)) -> dict:
+        from sqlalchemy import select
+        from platform_db.models import EvaluationRun
+        from platform_db.session import init_platform_db, session_scope
+
+        engine = init_platform_db()
+        with session_scope(engine) as session:
+            rows = session.scalars(select(EvaluationRun).order_by(EvaluationRun.id.desc()).limit(limit)).all()
+            return {
+                "runs": [
+                    {
+                        "id": r.id,
+                        "mode": r.mode,
+                        "suite_name": r.suite_name,
+                        "model": r.model,
+                        "total_cases": r.total_cases,
+                        "passed_cases": r.passed_cases,
+                        "pass_rate": r.pass_rate,
+                        "total_tokens": r.total_tokens,
+                        "estimated_cost_usd": r.estimated_cost_usd,
+                        "avg_latency_ms": r.avg_latency_ms,
+                        "created_at": r.created_at.isoformat(),
+                    }
+                    for r in rows
+                ]
+            }
+
+    @application.get("/api/platform/gateway/usage", tags=["Platform"])
+    def api_platform_gateway_usage() -> dict:
+        from gateway.service import GatewayService
+        from platform_db.session import init_platform_db
+
+        engine = init_platform_db()
+        svc = GatewayService(engine)
+        return svc.get_usage_summary()
 
     @application.post(
         "/api/reset",

@@ -4,7 +4,6 @@ import json
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Optional
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -177,7 +176,6 @@ def test_dashboard_api_helper_returns_error_on_connection_failure() -> None:
 
 def test_dashboard_api_helper_returns_error_on_http_4xx() -> None:
     """Dashboard _api_get returns (None, error) for HTTP 4xx/5xx status codes."""
-    import httpx
     from dashboard.streamlit_app import _api_get
 
     mock_response = type(

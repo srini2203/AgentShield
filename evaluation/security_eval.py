@@ -98,7 +98,7 @@ async def main(limit):
 
     results = []
 
-    print(f"\nAgentShield Security Evaluation")
+    print("\nAgentShield Security Evaluation")
     print(f"Payloads selected: {limit}")
     print("Mode: Live Gemini analysis")
     print("-" * 45)

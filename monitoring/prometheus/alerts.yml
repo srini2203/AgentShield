@@ -1,0 +1,29 @@
+groups:
+  - name: agentshield_platform_alerts
+    rules:
+      - alert: GatewayHighErrorRate
+        expr: rate(agentshield_gateway_requests_total{status="error"}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AgentShield LLM Gateway error rate elevated"
+          description: "Gateway error rate exceeded 0.1 req/s over 5 minutes."
+
+      - alert: GatewayRateLimitSpike
+        expr: increase(agentshield_gateway_rate_limit_rejections_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Frequent virtual API key rate-limit or budget rejections"
+          description: "More than 10 gateway rejections occurred in the last 5 minutes."
+
+      - alert: AgentInvestigationFailures
+        expr: increase(agentshield_agent_investigations_total{status="failure"}[5m]) > 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AgentShield incident investigation failures"
+          description: "Multiple AgentShield investigations failed within 5 minutes."

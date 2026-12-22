@@ -881,6 +881,8 @@ def main():
         "Security",
         "Remediation",
         "Observability",
+        "Platform & Gateway",
+        "Admin (Keys)",
     ])
 
     with tabs[0]:
@@ -923,6 +925,12 @@ def main():
 
         _render_logs_and_deployments(base_url)
 
+    with tabs[5]:
+        _render_platform_operations(base_url)
+
+    with tabs[6]:
+        _render_platform_admin()
+
     st.divider()
 
     if observability:
@@ -935,6 +943,155 @@ def main():
         "AgentShield is a security demonstration. "
         "AI diagnoses are advisory; remediation requires human approval."
     )
+
+
+def _gateway_url() -> str:
+    return os.environ.get("AGENTSHIELD_GATEWAY_URL", "http://127.0.0.1:8001")
+
+
+def _render_platform_operations(base_url: str) -> None:
+    """Operational monitoring for Gateway, RAG, Evaluations, and Audit Events."""
+    st.subheader("Platform & LLM Gateway Monitoring")
+
+    plat_health, plat_err = _api_get(base_url, "/api/platform/health")
+    gw_usage, _ = _api_get(base_url, "/api/platform/gateway/usage")
+
+    gw_url = _gateway_url()
+    gw_health = None
+    try:
+        with httpx.Client(timeout=3.0) as client:
+            r = client.get(f"{gw_url.rstrip('/')}/health")
+            if r.status_code == 200:
+                gw_health = r.json()
+    except httpx.HTTPError:
+        gw_health = None
+
+    c1, c2, c3, c4 = st.columns(4)
+    if gw_health:
+        c1.metric("Gateway Service", gw_health.get("status", "unknown").upper())
+        provs = gw_health.get("providers", {})
+        c2.metric("Gemini Configured", "Yes" if provs.get("gemini", {}).get("configured") else "No")
+        c3.metric("Ollama Enabled", "Yes" if provs.get("ollama", {}).get("enabled") else "Optional/Off")
+    else:
+        c1.metric("Gateway Service", "Embedded / Local")
+        c2.metric("Gemini Configured", "Via .env")
+        c3.metric("Ollama Enabled", os.environ.get("OLLAMA_ENABLED", "false"))
+
+    if plat_health and not plat_err:
+        db_info = plat_health.get("platform_db", {})
+        c4.metric(
+            "Platform DB",
+            f"{db_info.get('dialect', 'sqlite')} ({'OK' if db_info.get('connected') else 'ERR'})",
+        )
+    else:
+        c4.metric("Platform DB", "Unavailable")
+
+    if gw_usage:
+        st.markdown("#### Gateway Usage, Cost & Resilience")
+        u1, u2, u3, u4, u5, u6 = st.columns(6)
+        u1.metric("Gateway Requests", gw_usage.get("total_requests", 0))
+        u2.metric("Total Tokens", gw_usage.get("total_tokens", 0))
+        u3.metric("Est. Cost (USD)", f"${gw_usage.get('estimated_cost_usd', 0.0):.5f}")
+        u4.metric("Avg Latency (ms)", f"{gw_usage.get('avg_latency_ms', 0.0):.1f}")
+        u5.metric("Fallbacks", gw_usage.get("fallback_count", 0))
+        u6.metric("Errors", gw_usage.get("error_count", 0))
+
+    st.divider()
+    st.markdown("#### RAG Operational Knowledge Base")
+    rag_docs, _ = _api_get(base_url, "/api/platform/rag/documents")
+    if rag_docs and rag_docs.get("documents"):
+        st.dataframe(rag_docs["documents"], use_container_width=True, hide_index=True)
+
+    rag_query = st.text_input("Test RAG Runbook Retrieval", value="database connection pool timeout 503")
+    if st.button("Query Runbooks"):
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                q_resp = client.post(
+                    f"{base_url.rstrip('/')}/api/platform/rag/query",
+                    headers=_api_headers(),
+                    json={"query": rag_query, "top_k": 3},
+                )
+            if q_resp.status_code == 200:
+                st.json(q_resp.json().get("chunks", []))
+            else:
+                st.error(f"RAG query failed: {q_resp.status_code}")
+        except httpx.HTTPError as exc:
+            st.error(f"RAG query error: {exc}")
+
+    st.divider()
+    st.markdown("#### LLMOps Evaluation Runs")
+    eval_data, _ = _api_get(base_url, "/api/platform/evaluations")
+    if eval_data and eval_data.get("runs"):
+        st.dataframe(eval_data["runs"], use_container_width=True, hide_index=True)
+    else:
+        st.info("No evaluation runs recorded yet. Run `python -m evaluation.platform_eval --mode deterministic`.")
+
+    st.divider()
+    st.markdown("#### Platform Audit Events")
+    audit_data, _ = _api_get(base_url, "/api/platform/audit", params={"limit": 30})
+    if audit_data and audit_data.get("events"):
+        st.dataframe(audit_data["events"], use_container_width=True, hide_index=True)
+    else:
+        st.info("No audit events recorded yet.")
+
+
+def _render_platform_admin() -> None:
+    """Separated administrative controls for scoped virtual API keys."""
+    st.subheader("Administrative Controls — Virtual API Keys")
+    st.warning("Sensitive administrative area: separated from operational monitoring.")
+
+    gw_url = _gateway_url()
+    admin_token = st.text_input(
+        "Gateway Admin Token",
+        value=os.environ.get("GATEWAY_ADMIN_TOKEN", ""),
+        type="password",
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"} if admin_token else {}
+
+    with st.form("issue_virtual_key_form"):
+        key_name = st.text_input("Key Name", value="external-agent-key")
+        agent_id = st.text_input("Agent ID", value="external-triage-agent")
+        allowed_models = st.multiselect(
+            "Allowed Models",
+            options=["gemini-3.5-flash-lite", "gemini-2.5-flash", "ollama/llama3.2"],
+            default=["gemini-3.5-flash-lite"],
+        )
+        rate_limit_rpm = st.number_input("Rate Limit (RPM)", min_value=1, max_value=10000, value=60)
+        token_budget = st.number_input("Token Budget", min_value=1000, max_value=10000000, value=100000)
+        submitted = st.form_submit_button("Issue Virtual API Key")
+        if submitted:
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    resp = client.post(
+                        f"{gw_url.rstrip('/')}/admin/keys",
+                        headers=headers,
+                        json={
+                            "name": key_name,
+                            "agent_id": agent_id,
+                            "allowed_models": allowed_models,
+                            "rate_limit_rpm": int(rate_limit_rpm),
+                            "token_budget": int(token_budget),
+                        },
+                    )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    st.success("Virtual API key issued (copy secret now; shown once):")
+                    st.code(data["secret"])
+                else:
+                    st.error(f"Key issuance failed ({resp.status_code}): {resp.text}")
+            except httpx.HTTPError as exc:
+                st.error(f"Gateway unreachable at {gw_url}: {exc}")
+
+    if st.button("List Issued Virtual Keys"):
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.get(f"{gw_url.rstrip('/')}/admin/keys", headers=headers)
+            if resp.status_code == 200:
+                st.dataframe(resp.json().get("keys", []), use_container_width=True, hide_index=True)
+            else:
+                st.error(f"Failed to list keys ({resp.status_code}): {resp.text}")
+        except httpx.HTTPError as exc:
+            st.error(f"Gateway unreachable at {gw_url}: {exc}")
 
 
 if __name__ == "__main__":

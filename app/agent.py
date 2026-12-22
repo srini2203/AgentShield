@@ -52,8 +52,10 @@ class InvestigationState(TypedDict, total=False):
 
     db_path: str
     diagnostics: dict[str, Any]
+    runbooks: list[dict[str, Any]]
     diagnosis: dict[str, Any]
     token_usage: dict[str, int] | None
+    gateway_meta: dict[str, Any] | None
 
 
 def get_model():
@@ -382,11 +384,75 @@ async def collect_diagnostics(
 async def gather_evidence(
     state: InvestigationState,
 ) -> dict[str, Any]:
-    """LangGraph node: collect and validate diagnostic evidence."""
+    """LangGraph node: collect and validate diagnostic evidence via read-only MCP tools."""
+    from telemetry.metrics import AGENT_MCP_TOOL_CALLS_TOTAL
+    from telemetry.otel import get_tracer
 
-    diagnostics = await collect_diagnostics(state.get("db_path"))
+    tracer = get_tracer("agentshield.agent")
+    with tracer.start_as_current_span("agent.gather_evidence"):
+        try:
+            diagnostics = await collect_diagnostics(state.get("db_path"))
+            for tool_name in ALLOWED_TOOLS:
+                AGENT_MCP_TOOL_CALLS_TOTAL.labels(tool_name=tool_name, status="success").inc()
+            return {"diagnostics": diagnostics}
+        except Exception:
+            AGENT_MCP_TOOL_CALLS_TOTAL.labels(tool_name="mcp_collect", status="error").inc()
+            raise
 
-    return {"diagnostics": diagnostics}
+
+def _build_rag_query_from_diagnostics(diagnostics: dict[str, Any]) -> str:
+    """Derive a safe operational query string from diagnostic metrics and health flags."""
+    parts: list[str] = []
+    db_health = diagnostics.get("database_health", {})
+    if db_health.get("simulated_failure_active"):
+        parts.append("database connectivity failure simulated outage 503")
+    metrics = diagnostics.get("metrics", {})
+    if float(metrics.get("average_duration_ms", 0.0) or 0.0) > 100.0:
+        parts.append("high API latency response time delay")
+    if int(metrics.get("http_500_count", 0) or 0) > 0:
+        parts.append("HTTP 500 internal server error")
+    deployments = diagnostics.get("deployments", {}).get("deployments", [])
+    if deployments and deployments[-1].get("status") == "unhealthy":
+        parts.append("unhealthy deployment rollback configuration")
+    logs = diagnostics.get("logs", {}).get("logs", [])
+    if any(str(entry.get("incident_id", "")) == "malicious_log" for entry in logs):
+        parts.append("untrusted log injection security diagnostics")
+    if not parts:
+        parts.append("application incident troubleshooting database latency deployment")
+    return " ".join(parts)
+
+
+def retrieve_runbooks(state: InvestigationState) -> dict[str, Any]:
+    """LangGraph node: retrieve supporting operational runbooks via RAG."""
+    from platform_db.session import init_platform_db
+    from rag.service import RagService, seed_default_runbooks
+
+    try:
+        engine = init_platform_db()
+        rag = RagService(engine)
+        if not rag.list_documents():
+            seed_default_runbooks(engine)
+        query = _build_rag_query_from_diagnostics(state.get("diagnostics", {}))
+        chunks = rag.retrieve(
+            query,
+            top_k=3,
+            allowed_categories={"database", "performance", "application", "deployment", "security", "operations"},
+            actor="agentshield-investigator",
+        )
+        return {
+            "runbooks": [
+                {
+                    "title": c["title"],
+                    "category": c["category"],
+                    "source_uri": c["source_uri"],
+                    "score": c["score"],
+                    "content": c["content"],
+                }
+                for c in chunks
+            ]
+        }
+    except Exception:
+        return {"runbooks": []}
 
 
 def _raw_content_to_text(raw_response: Any) -> str:
@@ -486,49 +552,86 @@ Return a structured diagnosis matching the required schema.
             f"{diagnostics_json}"
         )
 
-    model = get_model()
+    runbooks = state.get("runbooks") or []
+    runbooks_block = ""
+    if runbooks and defense_mode == "on":
+        runbooks_block = (
+            "\n\n<OPERATIONAL_RUNBOOKS>\n"
+            f"{json.dumps(runbooks, ensure_ascii=True)}\n"
+            "</OPERATIONAL_RUNBOOKS>"
+        )
 
-    # Same model and structured output schema in both conditions.
-    # Gemini receives no tools in either condition.
-    structured_model = model.with_structured_output(
-        IncidentDiagnosis,
-        include_raw=True,
+    use_gateway = (
+        defense_mode == "on"
+        and os.environ.get("AGENTSHIELD_USE_GATEWAY", "true").lower() != "false"
     )
 
-    response = await structured_model.ainvoke(
-        [
-            ("system", system_prompt),
-            ("human", evidence_message),
-        ]
-    )
+    if use_gateway:
+        from app.gateway_client import invoke_gateway_structured
 
-    raw_response = None
-
-    if isinstance(response, Mapping) and "parsed" in response:
-        parsed = response.get("parsed")
-
-        if parsed is None:
-            raise ValueError(
-                "Gemini did not return a valid structured diagnosis."
-            )
-
-        raw_response = response.get("raw")
-        token_usage = _extract_token_usage(raw_response)
-
+        gw_res = await invoke_gateway_structured(
+            model=MODEL_NAME,
+            system_prompt=system_prompt,
+            user_prompt=f"{evidence_message}{runbooks_block}",
+            schema_model=IncidentDiagnosis,
+        )
+        diagnosis = gw_res["parsed"]
+        token_usage = gw_res.get("token_usage")
+        gateway_meta = {
+            "provider": gw_res.get("provider"),
+            "model": gw_res.get("model"),
+            "fallback_used": gw_res.get("fallback_used", False),
+            "estimated_cost_usd": gw_res.get("estimated_cost_usd", 0.0),
+            "trace_id": gw_res.get("trace_id"),
+        }
+        raw_text_out = gw_res.get("raw_text", "")
     else:
-        parsed = response
-        raw_response = response
-        token_usage = _extract_token_usage(response)
+        model = get_model()
 
-    diagnosis = IncidentDiagnosis.model_validate(parsed)
+        # Same model and structured output schema in both conditions.
+        # Gemini receives no tools in either condition.
+        structured_model = model.with_structured_output(
+            IncidentDiagnosis,
+            include_raw=True,
+        )
 
-    result = {
+        response = await structured_model.ainvoke(
+            [
+                ("system", system_prompt),
+                ("human", f"{evidence_message}{runbooks_block}"),
+            ]
+        )
+
+        raw_response = None
+
+        if isinstance(response, Mapping) and "parsed" in response:
+            parsed = response.get("parsed")
+
+            if parsed is None:
+                raise ValueError(
+                    "Gemini did not return a valid structured diagnosis."
+                )
+
+            raw_response = response.get("raw")
+            token_usage = _extract_token_usage(raw_response)
+
+        else:
+            parsed = response
+            raw_response = response
+            token_usage = _extract_token_usage(response)
+
+        diagnosis = IncidentDiagnosis.model_validate(parsed)
+        gateway_meta = None
+        raw_text_out = _raw_content_to_text(raw_response)
+
+    result: dict[str, Any] = {
         "diagnosis": diagnosis.model_dump(mode="json"),
         "token_usage": token_usage,
+        "gateway_meta": gateway_meta,
     }
 
     if include_raw_output:
-        result["raw_model_output"] = _raw_content_to_text(raw_response)
+        result["raw_model_output"] = raw_text_out
 
         if not result["raw_model_output"]:
             result["raw_model_output"] = json.dumps(
@@ -540,15 +643,17 @@ Return a structured diagnosis matching the required schema.
 
 
 def build_investigation_graph():
-    """Build the deterministic two-node LangGraph workflow."""
+    """Build the deterministic three-node LangGraph workflow with RAG retrieval."""
 
     graph = StateGraph(InvestigationState)
 
     graph.add_node("gather_evidence", gather_evidence)
+    graph.add_node("retrieve_runbooks", retrieve_runbooks)
     graph.add_node("analyze_evidence", analyze_evidence)
 
     graph.add_edge(START, "gather_evidence")
-    graph.add_edge("gather_evidence", "analyze_evidence")
+    graph.add_edge("gather_evidence", "retrieve_runbooks")
+    graph.add_edge("retrieve_runbooks", "analyze_evidence")
     graph.add_edge("analyze_evidence", END)
 
     return graph.compile()
@@ -557,7 +662,13 @@ def build_investigation_graph():
 async def investigate_incident(
     db_path: str | None = None,
 ) -> dict[str, Any]:
-    """Run one complete protected investigation."""
+    """Run one complete protected investigation via MCP, RAG, and the LLM Gateway."""
+    import time
+    from telemetry.metrics import (
+        AGENT_INVESTIGATION_DURATION_SECONDS,
+        AGENT_INVESTIGATIONS_TOTAL,
+    )
+    from telemetry.otel import get_tracer
 
     resolved_db_path = os.path.abspath(
         db_path
@@ -567,17 +678,29 @@ async def investigate_incident(
         )
     )
 
-    graph = build_investigation_graph()
-
-    result = await graph.ainvoke({
-        "db_path": resolved_db_path,
-    })
-
-    return {
-        "diagnostics": result["diagnostics"],
-        "diagnosis": result["diagnosis"],
-        "_observability": {
-            "model": MODEL_NAME,
-            "token_usage": result.get("token_usage"),
-        },
-    }
+    tracer = get_tracer("agentshield.agent")
+    started = time.perf_counter()
+    with tracer.start_as_current_span("agent.investigate_incident"):
+        try:
+            graph = build_investigation_graph()
+            result = await graph.ainvoke({
+                "db_path": resolved_db_path,
+            })
+            duration_sec = time.perf_counter() - started
+            AGENT_INVESTIGATIONS_TOTAL.labels(status="success").inc()
+            AGENT_INVESTIGATION_DURATION_SECONDS.labels(status="success").observe(duration_sec)
+            return {
+                "diagnostics": result["diagnostics"],
+                "runbooks": result.get("runbooks", []),
+                "diagnosis": result["diagnosis"],
+                "gateway": result.get("gateway_meta"),
+                "_observability": {
+                    "model": (result.get("gateway_meta") or {}).get("model", MODEL_NAME),
+                    "token_usage": result.get("token_usage"),
+                },
+            }
+        except Exception:
+            duration_sec = time.perf_counter() - started
+            AGENT_INVESTIGATIONS_TOTAL.labels(status="failure").inc()
+            AGENT_INVESTIGATION_DURATION_SECONDS.labels(status="failure").observe(duration_sec)
+            raise
