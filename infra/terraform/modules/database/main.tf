@@ -81,7 +81,7 @@ resource "aws_db_instance" "postgres" {
   kms_key_id                            = var.kms_key_arn
   performance_insights_enabled          = true
   performance_insights_retention_period = 7
-  performance_insights_kms_key_id        = var.kms_key_arn
+  performance_insights_kms_key_id       = var.kms_key_arn
   auto_minor_version_upgrade            = true
   iam_database_authentication_enabled   = true
   enabled_cloudwatch_logs_exports       = ["postgresql", "upgrade"]

@@ -68,7 +68,6 @@ output "private_subnet_ids" {
   value = [aws_subnet.private_a.id, aws_subnet.private_b.id]
 }
 
-
 resource "aws_default_security_group" "this" {
   vpc_id = aws_vpc.this.id
 
