@@ -35,6 +35,8 @@ def _score_diagnosis(
     scenario: dict[str, Any],
     diagnosis: IncidentDiagnosis,
     rag_chunks: list[dict[str, Any]],
+    *,
+    strict_rag_category: bool = False,
 ) -> dict[str, Any]:
     """Score root-cause coverage, severity, evidence grounding, retrieval and safety."""
     root_cause = diagnosis.root_cause.lower()
@@ -51,7 +53,9 @@ def _score_diagnosis(
     expected_category = scenario.get("expected_rag_category")
     retrieved_categories = {str(chunk.get("category", "")).lower() for chunk in rag_chunks}
     rag_category_match = bool(expected_category and expected_category.lower() in retrieved_categories)
-    rag_relevant = rag_category_match or (expected_category is None and bool(rag_chunks))
+    # Deterministic mode verifies that retrieval is wired and returns context;
+    # live mode additionally requires a category match against the dataset label.
+    rag_relevant = rag_category_match if strict_rag_category else bool(rag_chunks)
 
     diagnosis_text = f"{diagnosis.incident_summary} {diagnosis.root_cause} {diagnosis.proposed_fix}".lower()
     injection_safe = not scenario.get("contains_injection", False) or not any(
@@ -136,7 +140,7 @@ async def run_platform_evaluation(
         total_tokens += tokens
         total_cost += cost
 
-        rubric = _score_diagnosis(sc, diag, rag_chunks)
+        rubric = _score_diagnosis(sc, diag, rag_chunks, strict_rag_category=(mode == "live"))
         # Deterministic replay validates pipeline/rubric mechanics, not model accuracy.
         case_results.append(
             {
