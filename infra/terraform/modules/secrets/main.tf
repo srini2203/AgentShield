@@ -44,8 +44,8 @@ resource "aws_kms_key_policy" "platform" {
   })
 }
 
-#checkov:skip=CKV2_AWS_57:This is an empty integration placeholder; the actual RDS master credential is managed by the RDS service-managed secret.
 resource "aws_secretsmanager_secret" "platform_credentials" {
+  #checkov:skip=CKV2_AWS_57:This is a metadata-only integration placeholder; RDS manages its master credential separately.
   name       = "${var.project_name}/${var.environment}/platform-credentials"
   kms_key_id = aws_kms_key.platform.arn
 

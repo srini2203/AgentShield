@@ -68,10 +68,10 @@ resource "aws_security_group" "postgres" {
   }
 }
 
-#checkov:skip=CKV_AWS_157:Multi-AZ is intentionally disabled in the cost-conscious development profile; enable for production.
-#checkov:skip=CKV_AWS_118:Enhanced monitoring has ongoing CloudWatch cost; enable for production workloads.
-#checkov:skip=CKV2_AWS_30:Full SQL statement logging can capture sensitive literals; slow-query logging is enabled below.
 resource "aws_db_instance" "postgres" {
+  #checkov:skip=CKV_AWS_157:Multi-AZ is intentionally disabled in the cost-conscious development profile; enable for production.
+  #checkov:skip=CKV_AWS_118:Enhanced monitoring has ongoing CloudWatch cost; enable for production workloads.
+  #checkov:skip=CKV2_AWS_30:Full SQL statement logging can capture sensitive literals; slow-query logging is enabled below.
   identifier                            = "${var.project_name}-${var.environment}-pg"
   engine                                = "postgres"
   engine_version                        = "16.4"
@@ -81,6 +81,7 @@ resource "aws_db_instance" "postgres" {
   kms_key_id                            = var.kms_key_arn
   performance_insights_enabled          = true
   performance_insights_retention_period = 7
+  performance_insights_kms_key_id        = var.kms_key_arn
   auto_minor_version_upgrade            = true
   iam_database_authentication_enabled   = true
   enabled_cloudwatch_logs_exports       = ["postgresql", "upgrade"]
@@ -105,6 +106,12 @@ resource "aws_db_parameter_group" "postgres" {
   parameter {
     name         = "log_min_duration_statement"
     value        = "1000"
+    apply_method = "immediate"
+  }
+
+  parameter {
+    name         = "rds.force_ssl"
+    value        = "1"
     apply_method = "immediate"
   }
 

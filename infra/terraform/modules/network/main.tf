@@ -21,6 +21,10 @@ variable "vpc_cidr" {
   type = string
 }
 
+variable "kms_key_arn" {
+  type = string
+}
+
 resource "aws_vpc" "this" {
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
@@ -77,10 +81,11 @@ resource "aws_default_security_group" "this" {
   }
 }
 
-#checkov:skip=CKV_AWS_338:Thirty-day retention is the intentional cost-conscious development default; production should extend retention.
 resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
+  #checkov:skip=CKV_AWS_338:Thirty-day retention is the intentional cost-conscious development default; production should extend retention.
   name              = "/aws/vpc/${var.project_name}-${var.environment}-flow-logs"
   retention_in_days = 30
+  kms_key_id        = var.kms_key_arn
 }
 
 data "aws_iam_policy_document" "vpc_flow_logs_assume_role" {
