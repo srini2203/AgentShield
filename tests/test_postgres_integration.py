@@ -1,5 +1,8 @@
 """PostgreSQL integration checks for schema isolation and pgvector-backed retrieval."""
 
+import os
+
+import pytest
 from sqlalchemy import text
 
 from platform_db.session import check_platform_db_health, init_platform_db
@@ -8,6 +11,10 @@ from rag.service import RagService
 
 def test_postgres_schema_migrations_and_pgvector_retrieval() -> None:
     """Verify CI PostgreSQL uses the isolated schema and native pgvector type."""
+    database_url = os.environ.get("PLATFORM_DATABASE_URL", "")
+    if not database_url.startswith("postgresql"):
+        pytest.skip("PostgreSQL integration test requires PLATFORM_DATABASE_URL.")
+
     engine = init_platform_db()
     health = check_platform_db_health(engine)
 
