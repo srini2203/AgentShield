@@ -25,6 +25,7 @@ variable "kms_key_arn" {
   type = string
 }
 
+#checkov:skip=CKV_AWS_338:Thirty-day retention is the intentional cost-conscious development default; production should extend retention.
 resource "aws_cloudwatch_log_group" "platform" {
   name              = "/${var.project_name}/${var.environment}/platform"
   retention_in_days = var.retention_days
