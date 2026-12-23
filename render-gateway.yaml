@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: agentshield-gateway
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile.gateway
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: AGENTSHIELD_ENV
+        value: production
+      - key: GATEWAY_ADMIN_TOKEN
+        generateValue: true
+      - key: PLATFORM_DATABASE_URL
+        fromService:
+          type: web
+          name: agentshield-api
+          envVarKey: PLATFORM_DATABASE_URL
+      - key: GEMINI_API_KEY
+        fromService:
+          type: web
+          name: agentshield-api
+          envVarKey: GEMINI_API_KEY
+      - key: OLLAMA_ENABLED
+        value: "false"
