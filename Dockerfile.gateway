@@ -13,4 +13,4 @@ COPY alembic.ini ./
 RUN mkdir -p /app/data
 
 EXPOSE 8001
-CMD ["uvicorn", "gateway.app:app", "--host", "0.0.0.0", "--port", "8001"]
+CMD ["sh", "-c", "uvicorn gateway.app:app --host 0.0.0.0 --port ${PORT:-8001}"]
