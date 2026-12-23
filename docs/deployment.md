@@ -1,26 +1,98 @@
-# Deployment & Infrastructure (`infra/terraform/` & `docker-compose.yml`)
+# Deployment and Infrastructure
 
-## Containerized stack
+This repository contains two deployment paths with different scopes:
 
-- `postgres`: pgvector PostgreSQL with persistent storage; platform tables are created in the dedicated `agentshield_platform` schema.
-- `gateway`: FastAPI + LiteLLM on port `8001`.
-- `api`: AgentShield FastAPI on port `8000`.
-- `dashboard`: Streamlit on port `8501`.
-- `prometheus` and `grafana`: metrics collection and dashboards.
-- `otel-collector` and `jaeger`: OTLP trace collection and trace UI at `http://localhost:16686`.
-- `ollama`: optional local inference service under the `ollama` Compose profile.
+1. **Docker Compose** runs the multi-service platform locally for development and integration testing.
+2. **Render Blueprint** deploys the AgentShield API and dashboard as a restricted hosted demonstration.
 
-Set `GEMINI_API_KEY`, `GATEWAY_ADMIN_TOKEN`, and the AgentShield virtual gateway key in a local, untracked `.env` file before enabling authenticated inference. Do not use the example development credentials in a public deployment.
+Neither path alone establishes production readiness. A production rollout requires environment-specific security, persistence, networking, backup, scaling, and operational controls.
 
-## PostgreSQL schema isolation
+## 1. Docker Compose stack
 
-Platform tables are created under `agentshield_platform`; connections use `search_path=agentshield_platform,public`. The shared pgvector extension remains in `public`. SQLite remains the default for isolated local tests.
+The Compose configuration defines:
 
-## Terraform
+| Service | Role | Local port |
+|---|---|---:|
+| `postgres` | PostgreSQL with pgvector and persistent named volume | 5432 |
+| `gateway` | FastAPI + LiteLLM model gateway | 8001 |
+| `api` | AgentShield FastAPI application | 8000 |
+| `dashboard` | Streamlit operations dashboard | 8501 |
+| `prometheus` | Metrics collection | 9090 |
+| `grafana` | Metrics dashboards | 3000 |
+| `jaeger` | Trace visualization | 16686 |
+| `otel-collector` | OTLP trace receiver/exporter | 4317, 4318 |
+| `ollama` | Optional local model runtime (`ollama` profile) | 11434 |
 
-Modular AWS definitions cover networking, RDS PostgreSQL, KMS/Secrets Manager, and CloudWatch. CI runs formatting, initialization/validation, TFLint, and Checkov. Terraform validation does not deploy infrastructure; deployment requires explicit AWS credentials and an approved plan.
+Start the default stack:
 
+```bash
+docker compose up -d --build
+docker compose ps
+```
 
-## Checkov development-profile exceptions
+Include the optional Ollama service:
 
-The Terraform development profile keeps Multi-AZ, enhanced RDS monitoring, full SQL statement logging, and 365-day log retention disabled or constrained to avoid unnecessary cost and avoid recording sensitive query literals. These checks have explicit resource-level Checkov exception comments. Production deployment should review and override these controls according to its availability, retention, and audit requirements. The CI scan must still report zero unexcepted failed checks.
+```bash
+docker compose --profile ollama up -d --build
+docker compose exec ollama ollama pull llama3.2
+```
+
+See [configuration.md](configuration.md) for required environment variables and secret handling. Compose contains development defaults for convenience; replace them before any shared or remote deployment.
+
+## 2. Database layout
+
+The platform persistence layer uses PostgreSQL when `PLATFORM_DATABASE_URL` or `DATABASE_URL` is configured. Platform tables are isolated under the `agentshield_platform` schema, with the pgvector extension installed in `public`. PostgreSQL connections set the platform schema search path.
+
+When no platform database URL is supplied, the platform persistence layer falls back to a local SQLite database. The incident simulator has a separate SQLite database configured through `AGENTSHIELD_DB_PATH`; it is not the same database as the platform's PostgreSQL store.
+
+Run Alembic migrations against the intended database before deploying schema changes:
+
+```bash
+alembic upgrade head
+```
+
+The application also initializes ORM metadata at startup. Treat migration state and database backups as explicit deployment concerns rather than relying on startup initialization as a production migration strategy.
+
+## 3. Terraform infrastructure
+
+Terraform definitions are located under `infra/terraform/`. They cover AWS infrastructure components including networking, RDS PostgreSQL, KMS/Secrets Manager, and CloudWatch.
+
+CI validation includes formatting, initialization/validation, TFLint, and Checkov. These checks validate configuration; they do not provision AWS infrastructure. Applying infrastructure requires explicit AWS credentials, a reviewed plan, and an approved environment-specific configuration.
+
+### Development-profile exceptions
+
+The Terraform development profile keeps some availability, monitoring, and retention settings constrained to control cost and avoid recording sensitive SQL literals. Checkov exceptions are documented at resource level. Review and override these controls before production use according to availability, audit, retention, and recovery requirements.
+
+## 4. Render hosted demonstration
+
+The current `render.yaml` defines two free web services:
+
+- `agentshield-api`: FastAPI application with `/health` health check.
+- `agentshield-dashboard`: Streamlit dashboard with password protection.
+
+The Blueprint generates the API token and dashboard password and requires `GEMINI_API_KEY` to be supplied in Render's environment configuration.
+
+### Hosted-demo restrictions
+
+- `AGENTSHIELD_DISABLE_REMEDIATION=true` disables scenario activation/control and remediation endpoints in the hosted API.
+- The simulator database path is `/tmp/agentshield.db`. This is ephemeral storage and is not suitable for durable incident history.
+- The Blueprint does not provision the standalone gateway, PostgreSQL/pgvector, Prometheus, Grafana, Jaeger, or the OpenTelemetry Collector.
+- Render free web services may spin down when idle; expect cold starts and verify the current plan behavior.
+
+Consequently, the existing Render deployment is an AgentShield demo deployment, not the full multi-service Enterprise AI Agent Platform deployment. Do not publish gateway, database, or observability URLs until those services have been separately deployed and secured.
+
+## 5. Production deployment checklist
+
+Before calling a deployment production-ready:
+
+- Use managed PostgreSQL with TLS, private networking, backups, and tested restore procedures.
+- Apply database migrations as a controlled release step.
+- Store credentials in a secret manager and rotate them periodically.
+- Enforce authentication and authorization on every administrative surface.
+- Put internal metrics and trace interfaces behind network controls and authentication.
+- Define resource limits, autoscaling, health checks, and availability targets.
+- Validate real provider inference, timeout/retry behavior, and provider fallback.
+- Verify end-to-end trace propagation and useful operational dashboards.
+- Define log retention, audit retention, incident response, and data deletion policies.
+- Test failure recovery and restore procedures.
+- Review the threat model before enabling any remediation execution path.
