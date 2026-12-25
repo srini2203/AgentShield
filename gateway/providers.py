@@ -44,9 +44,11 @@ class LiteLLMProviderAdapter:
         kwargs: dict[str, Any] = {
             "model": spec.litellm_model,
             "messages": messages,
-            "temperature": temperature,
             "timeout": timeout_seconds,
         }
+        supported_params = litellm.get_supported_openai_params(model=spec.litellm_model)
+        if supported_params is None or "temperature" in supported_params:
+            kwargs["temperature"] = temperature
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
 

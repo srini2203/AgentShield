@@ -250,3 +250,38 @@ def test_gateway_benchmark_measures_controlled_fallback_reliability() -> None:
     assert report["fallback_success_rate"] == 1.0
     assert report["fallback_verified"] is True
     assert report["overhead_ms"]["p95"] >= 0
+
+
+def test_litellm_provider_omits_unsupported_temperature_param(monkeypatch) -> None:
+    """LiteLLMProviderAdapter omits temperature for models that do not support it (e.g. gemini-3.5-flash-lite)."""
+    import asyncio
+    import types
+    import litellm
+
+    from gateway.config import resolve_model_spec
+    from gateway.providers import LiteLLMProviderAdapter
+
+    captured_kwargs: dict = {}
+
+    async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+        msg = types.SimpleNamespace(content='{"ok": true}')
+        choice = types.SimpleNamespace(message=msg)
+        usage = types.SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15)
+        return types.SimpleNamespace(choices=[choice], usage=usage)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(
+        litellm,
+        "get_supported_openai_params",
+        lambda model: ["max_tokens", "response_format"],
+    )
+
+    spec = resolve_model_spec("gemini-3.5-flash-lite")
+    adapter = LiteLLMProviderAdapter()
+    result = asyncio.run(
+        adapter.complete(spec, [{"role": "user", "content": "hi"}], temperature=0.0)
+    )
+    assert result.content == '{"ok": true}'
+    assert "temperature" not in captured_kwargs
