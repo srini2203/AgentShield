@@ -64,6 +64,8 @@ def current_trace_id_hex() -> str | None:
 
 def instrument_fastapi_app(application, service_name: str) -> None:
     """Add HTTP server spans and W3C parent-context extraction to a FastAPI app."""
+    configure_otel(service_name)
+
     @application.middleware("http")
     async def _trace_http_request(request, call_next):
         parent = extract_trace_context(dict(request.headers))

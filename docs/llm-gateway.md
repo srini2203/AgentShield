@@ -1,34 +1,76 @@
 # Centralized LLM Gateway (`gateway/`)
 
-## Design
+The **LLM Gateway** (`https://agentshield-gateway.onrender.com`) is a reusable platform service built with **LiteLLM + FastAPI**. AgentShield is its first consumer, and any external AI application can integrate using a scoped virtual API key without touching raw provider credentials.
 
-The LLM Gateway (`gateway/app.py`, `gateway/service.py`) provides a single governed entry point for all model inference across AgentShield and future agents.
+- **Health:** `GET /health`
+- **OpenAPI Docs:** `GET /docs`
+- **Inference:** `POST /v1/chat/completions` (virtual API key required)
+- **Caller Usage:** `GET /v1/usage` (virtual API key required)
+- **Admin Plane (separated):** `POST /admin/keys`, `GET /admin/keys`, `POST /admin/keys/{key_id}/revoke`, `GET /admin/usage`, `GET /admin/audit` (requires `GATEWAY_ADMIN_TOKEN`)
 
-```mermaid
-sequenceDiagram
-    participant Agent as AI Agent
-    participant GW as LLM Gateway
-    participant Auth as Virtual Key & Budget Check
-    participant Primary as Gemini (LiteLLM)
-    participant Fallback as Ollama (Local)
+---
 
-    Agent->>GW: POST /v1/chat/completions (Bearer agsh_...)
-    GW->>Auth: Verify SHA-256 hash, expiry, allowlist, RPM, budget
-    Auth-->>GW: Authorized (or 401/403/429 + AuditEvent)
-    GW->>Primary: Complete (with exponential backoff retries)
-    alt Primary succeeds
-        Primary-->>GW: Response + token usage
-    else Primary exhausted retries & fallback enabled
-        GW->>Fallback: Automatic fallback completion
-        Fallback-->>GW: Response + token usage
-    end
-    GW-->>Agent: Normalized JSON + usage + cost + trace_id
+## Developer Walkthrough (External Application)
+
+### 1. Send an Authenticated Request (Python)
+
+```python
+import httpx
+
+GATEWAY_URL = "https://agentshield-gateway.onrender.com"
+VIRTUAL_API_KEY = "YOUR_VIRTUAL_API_KEY"  # Issued via POST /admin/keys
+
+headers = {"Authorization": f"Bearer {VIRTUAL_API_KEY}"}
+payload = {
+    "model": "gemini-3.5-flash-lite",
+    "messages": [
+        {"role": "system", "content": "You are a concise technical assistant."},
+        {"role": "user", "content": "Summarize why HTTP 503 differs from HTTP 500."},
+    ],
+    "temperature": 0.0,
+}
+
+with httpx.Client(timeout=60.0) as client:
+    resp = client.post(f"{GATEWAY_URL}/v1/chat/completions", headers=headers, json=payload)
+    resp.raise_for_status()
+    data = resp.json()
+
+print("Model:", data["model"], "| Provider:", data["provider"])
+print("Tokens:", data["usage"], "| Est. Cost (USD):", data["estimated_cost_usd"])
+print("Trace ID:", data["trace_id"])
+print("Content:", data["content"])
 ```
 
-## Features
+### 2. Send a Request (PowerShell)
 
-- **Provider Abstraction (`gateway/providers.py`)**: Wraps `litellm.acompletion` for `gemini/...` and `ollama/...` with configurable timeouts (`20s` default) and exponential backoff retries.
-- **Virtual API Keys (`gateway/auth.py`)**: Keys (`agsh_...`) are hashed with SHA-256 before persistence. Each key scopes `agent_id`, `allowed_models`, `rate_limit_rpm`, `token_budget`, `spend_budget_usd`, `expires_at`, and `revoked`.
-- **Separated Admin Plane**:
-  - Agent-facing: `POST /v1/chat/completions`, `GET /v1/usage`
-  - Admin-only (protected by `GATEWAY_ADMIN_TOKEN`): `POST /admin/keys`, `GET /admin/keys`, `POST /admin/keys/{key_id}/revoke`, `GET /admin/usage`, `GET /admin/audit`
+```powershell
+$headers = @{ Authorization = "Bearer YOUR_VIRTUAL_API_KEY" }
+$body = @{
+    model = "gemini-3.5-flash-lite"
+    messages = @(
+        @{ role = "user"; content = "List two common causes of high API latency." }
+    )
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod -Method Post `
+    -Uri "https://agentshield-gateway.onrender.com/v1/chat/completions" `
+    -Headers $headers `
+    -ContentType "application/json" `
+    -Body $body
+```
+
+### 3. Check Usage & Budget
+
+```powershell
+Invoke-RestMethod -Method Get `
+    -Uri "https://agentshield-gateway.onrender.com/v1/usage" `
+    -Headers @{ Authorization = "Bearer YOUR_VIRTUAL_API_KEY" }
+```
+
+### 4. Governance, Retries & Fallback Behavior
+
+- **Authentication & Hashing:** Keys (`agsh_...`) are stored only as SHA-256 hashes in `virtual_api_keys` (`agentshield_platform` schema on Neon PostgreSQL).
+- **Model Allowlist:** Disallowed models return `HTTP 403` and log a denied `AuditEvent`.
+- **Rate Limits & Budgets:** Exceeding `rate_limit_rpm`, `token_budget`, or `spend_budget_usd` returns `HTTP 429`.
+- **Retries & Provider Params:** Transient errors trigger exponential backoff retries (`max_retries=2`). Unsupported model parameters (such as `temperature` for `gemini/gemini-3.5-flash-lite` in LiteLLM `1.114.2`) are automatically omitted using `litellm.get_supported_openai_params()`.
+- **Fallback Limitation:** Automatic Gemini -> Ollama fallback is implemented and tested with deterministic mocks, but **Ollama is disabled in production on Render** (`OLLAMA_ENABLED=false`).
