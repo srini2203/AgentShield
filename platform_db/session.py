@@ -80,11 +80,16 @@ def init_platform_db(database_url: Optional[str] = None, engine: Optional[Engine
     if eng.dialect.name == "postgresql":
         if not event.contains(eng, "connect", _set_platform_search_path):
             event.listen(eng, "connect", _set_platform_search_path)
+        # Create tables on the same connection after explicitly selecting the
+        # platform schema. This avoids relying on pooled connection state while
+        # SQLAlchemy performs its metadata existence checks and DDL.
         with eng.begin() as conn:
             conn.execute(text("CREATE SCHEMA IF NOT EXISTS agentshield_platform"))
             conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
             conn.execute(text("SET search_path TO agentshield_platform, public"))
-    Base.metadata.create_all(bind=eng)
+            Base.metadata.create_all(bind=conn)
+    else:
+        Base.metadata.create_all(bind=eng)
     return eng
 
 
