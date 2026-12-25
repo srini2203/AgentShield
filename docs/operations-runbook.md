@@ -90,21 +90,26 @@ A healthy HTTP response alone does not prove the entire inference path works. Ve
 4. Confirm the Grafana data sources and dashboards are provisioned.
 5. Trace continuity is verified only when one request can be followed across the API and gateway using the same trace context.
 
-## 4. Hosted Render demo behavior
+## 4. Hosted Render environment
 
-The current Render Blueprint contains two web services:
+The hosted reference deployment consists of three web services and a managed database:
 
-- `agentshield-api`: FastAPI application, health check at `/health`.
-- `agentshield-dashboard`: Streamlit dashboard protected by a generated password.
+- `agentshield-api`: FastAPI reference application.
+- `agentshield-dashboard`: password-protected Streamlit SOC and platform-operations dashboard.
+- `agentshield-gateway`: standalone LiteLLM inference gateway.
+- Neon PostgreSQL: platform schema, RAG metadata, gateway usage, virtual keys, and audit records.
 
-The hosted demo is intentionally restricted:
+The API and gateway use the shared `PLATFORM_DATABASE_URL`. The API calls the gateway using `AGENTSHIELD_GATEWAY_URL` and its scoped `AGENTSHIELD_GATEWAY_KEY`; the dashboard uses the API and gateway URLs to show platform health and usage. `render.yaml` describes API/dashboard, while `render-gateway.yaml` describes the separately deployed gateway. Preserve existing `sync: false` secrets when syncing the main Blueprint.
 
-- `AGENTSHIELD_DISABLE_REMEDIATION=true` disables incident-control and remediation routes.
-- The simulator SQLite path is `/tmp/agentshield.db`; this is ephemeral storage and must not be treated as durable incident history.
-- The Blueprint does not provision the separate LLM gateway, PostgreSQL/pgvector, or the local observability stack.
+Hosted restrictions and limits:
+
+- `AGENTSHIELD_DISABLE_REMEDIATION=true` keeps remediation execution disabled. Controlled incident simulation remains available.
+- The simulator SQLite path is `/tmp/agentshield.db`; it is ephemeral. Platform records are stored separately in Neon PostgreSQL.
+- API and gateway expose `/metrics`. Prometheus, Grafana, Jaeger, and the OTel Collector are included for local Compose, not deployed in the current Render setup.
+- Hosted OTLP traces require a reachable external OTLP backend configured on both API and gateway.
 - Free web services may sleep when idle depending on the hosting plan.
 
-After a deployment, verify both service URLs, the API health endpoint, dashboard login, and a safe read-only workflow. Do not publish the dashboard password or API token.
+After deployment, verify API, dashboard, and gateway health; authenticated platform database health; an authenticated gateway inference; and a safe end-to-end investigation. A healthy `/health` response alone does not prove live model inference. Never publish the dashboard password, API token, database URL, gateway virtual key, or admin token.
 
 ## 5. Data and recovery notes
 

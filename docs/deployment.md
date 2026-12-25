@@ -63,23 +63,28 @@ CI validation includes formatting, initialization/validation, TFLint, and Checko
 
 The Terraform development profile keeps some availability, monitoring, and retention settings constrained to control cost and avoid recording sensitive SQL literals. Checkov exceptions are documented at resource level. Review and override these controls before production use according to availability, audit, retention, and recovery requirements.
 
-## 4. Render hosted demonstration
+## 4. Render hosted platform deployment
 
-The current `render.yaml` defines two free web services:
+The hosted environment is assembled from two Render Blueprints because the standalone gateway is maintained separately:
 
-- `agentshield-api`: FastAPI application with `/health` health check.
-- `agentshield-dashboard`: Streamlit dashboard with password protection.
+- `agentshield-api`: FastAPI reference-application API (`/health`, `/metrics`).
+- `agentshield-dashboard`: password-protected Streamlit SOC and platform-operations UI.
+- `agentshield-gateway`: standalone LiteLLM + FastAPI inference gateway (`/health`, `/metrics`, `/v1/chat/completions`).
+- Neon PostgreSQL: shared platform database with the `agentshield_platform` schema and pgvector extension.
 
-The Blueprint generates the API token and dashboard password and requires `GEMINI_API_KEY` to be supplied in Render's environment configuration.
+The main `render.yaml` describes the API and dashboard. `render-gateway.yaml` describes the gateway and shares `PLATFORM_DATABASE_URL` and `GEMINI_API_KEY` from the API service. The API and dashboard receive the public gateway base URL; the API also requires the scoped `AGENTSHIELD_GATEWAY_KEY`. Keep `PLATFORM_DATABASE_URL`, `AGENTSHIELD_GATEWAY_KEY`, `GEMINI_API_KEY`, `AGENTSHIELD_API_TOKEN`, `DASHBOARD_PASSWORD`, and `GATEWAY_ADMIN_TOKEN` in Render environment settings; never commit their values.
 
-### Hosted-demo restrictions
+Before syncing the main Blueprint, preserve the existing `PLATFORM_DATABASE_URL` and `AGENTSHIELD_GATEWAY_KEY` values for variables marked `sync: false`. Do not generate replacement database credentials or virtual keys as part of a routine Blueprint sync.
 
-- `AGENTSHIELD_DISABLE_REMEDIATION=true` disables scenario activation/control and remediation endpoints in the hosted API.
-- The simulator database path is `/tmp/agentshield.db`. This is ephemeral storage and is not suitable for durable incident history.
-- The Blueprint does not provision the standalone gateway, PostgreSQL/pgvector, Prometheus, Grafana, Jaeger, or the OpenTelemetry Collector.
-- Render free web services may spin down when idle; expect cold starts and verify the current plan behavior.
+### Hosted-demo restrictions and observability boundary
 
-Consequently, the existing Render deployment is an AgentShield demo deployment, not the full multi-service Enterprise AI Agent Platform deployment. Do not publish gateway, database, or observability URLs until those services have been separately deployed and secured.
+- `AGENTSHIELD_DISABLE_REMEDIATION=true` keeps remediation execution disabled. Scenario simulation endpoints remain available for the controlled demo.
+- The simulator database path is `/tmp/agentshield.db`; it is ephemeral and must not be treated as durable incident history. Platform metadata, RAG, gateway usage, and audit records use Neon PostgreSQL.
+- API and gateway expose Prometheus-format `/metrics` endpoints. The repository includes Prometheus, Grafana, Jaeger, and OTel Collector configuration for local Docker Compose; those collector/UI services are **not** deployed by the current Render Blueprints.
+- OTLP traces are exported from Render only when a reachable external OTLP endpoint is explicitly configured on both API and gateway. No hosted trace backend or Grafana dashboard should be claimed until configured and verified.
+- Render free web services may spin down when idle; expect cold starts and verify current plan behavior.
+
+This is a hosted reference/demo deployment, not a fully managed multi-tenant production platform. Health checks establish process and configured database health, not successful live inference; verify an authenticated gateway request and an end-to-end investigation separately.
 
 ## 5. Production deployment checklist
 

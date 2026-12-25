@@ -83,8 +83,15 @@ This is a template, not a production-ready secret set. For Python processes runn
 - Use a managed database with backups, TLS, restricted network access, and a documented retention policy.
 - Do not expose administrative or observability endpoints without authentication and network controls.
 
-## Render hosted demo
+## Render hosted platform
 
-The current `render.yaml` provisions the AgentShield API and Streamlit dashboard only. It generates an API token and dashboard password, and asks for `GEMINI_API_KEY` as a manually supplied secret. It uses `/tmp/agentshield.db` for the simulator database and disables remediation.
+The hosted environment uses two Blueprints:
 
-The Render Blueprint does not currently provision the standalone gateway, PostgreSQL/pgvector, Prometheus, Grafana, Jaeger, or the OpenTelemetry Collector. Do not describe the existing Render deployment as the complete multi-service platform deployment.
+- `render.yaml`: API and password-protected dashboard.
+- `render-gateway.yaml`: standalone LLM Gateway.
+
+The API and gateway share the Neon `PLATFORM_DATABASE_URL`; the API calls the gateway through `AGENTSHIELD_GATEWAY_URL` using the scoped `AGENTSHIELD_GATEWAY_KEY`. The dashboard uses `AGENTSHIELD_API_URL` and `AGENTSHIELD_GATEWAY_URL` to display API, platform-database, and gateway health/usage. The main Blueprint marks existing database and virtual-key values as `sync: false`; preserve the current Render values when syncing it.
+
+The API and gateway expose `/metrics`, but the current Render Blueprints do not deploy Prometheus, Grafana, Jaeger, or an OTel Collector. Configure a reachable external OTLP endpoint on both services before expecting hosted traces. The local Docker Compose stack remains the bundled Prometheus/Grafana/Jaeger environment.
+
+The simulator SQLite database uses `/tmp/agentshield.db` and is ephemeral. Platform tables, gateway usage, RAG data, and audit records use Neon PostgreSQL. Remediation remains disabled in the hosted API.
