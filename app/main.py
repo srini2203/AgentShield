@@ -209,15 +209,11 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
         if (
             os.environ.get("AGENTSHIELD_DISABLE_REMEDIATION", "").lower()
             == "true"
-            and (
-                request.url.path in {
-                    "/api/approvals",
-                    "/api/approvals/reject",
-                    "/api/remediation/execute",
-                    "/api/reset",
-    }
-    or request.url.path.startswith("/api/incidents/")
-    )
+            and request.url.path in {
+                "/api/approvals",
+                "/api/approvals/reject",
+                "/api/remediation/execute",
+            }
         ):
             return JSONResponse(
                 status_code=503,
