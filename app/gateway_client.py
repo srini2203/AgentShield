@@ -87,7 +87,7 @@ async def invoke_gateway_structured(
     if gateway_url and gateway_key:
         headers: dict[str, str] = {"Authorization": f"Bearer {gateway_key}"}
         inject_trace_headers(headers)
-        async with httpx.AsyncClient(timeout=25.0) as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{gateway_url.rstrip('/')}/v1/chat/completions",
                 headers=headers,
