@@ -2,22 +2,24 @@
 
 **Reusable infrastructure for building, securing, governing, evaluating, and observing AI agents.**
 
-**AgentShield** is the first working reference application running on this platform: a security-focused AI incident-investigation agent that treats its own logs as untrusted evidence, retrieves operational runbooks via RAG, routes inference through a centralized LLM Gateway, and enforces human approval before remediation.
+**AgentShield** is the reference application running on this platform: a security-focused AI incident-investigation agent that treats operational logs as untrusted evidence, retrieves runbooks through RAG, routes inference through a centralized LLM Gateway, and keeps remediation behind human approval.
 
 ---
 
-## Live Production Deployments (Verified)
+## Live Deployments
 
-| Service | URL | Access | Status |
-|---|---|---|---|
-| **GitHub Repository** | https://github.com/srini2203/Enterprise-AI-Agent-Platform | Public | Verified (`200 OK`) |
-| **Evaluation Replay Dashboard** | https://srini2203.github.io/Enterprise-AI-Agent-Platform/ | Public (read-only static replay, no login) | Verified (`200 OK`) |
-| **LLM Gateway Health** | https://agentshield-gateway.onrender.com/health | Public (Neon PostgreSQL + `pgvector`, `agentshield_platform` schema) | Verified (`200 OK`) |
-| **LLM Gateway API Docs** | https://agentshield-gateway.onrender.com/docs | Public Swagger UI | Verified |
-| **AgentShield API Health** | https://agentshield-api-y9gq.onrender.com/health | Public | Verified (`200 OK`) |
-| **Interactive SOC Dashboard** | https://agentshield-dashboard-lstt.onrender.com | Password-protected (`DASHBOARD_PASSWORD`) | Verified (`200 OK`, auth preserved) |
+| Service | URL | Access |
+|---|---|---|
+| **GitHub Repository** | https://github.com/srini2203/Enterprise-AI-Agent-Platform | Public |
+| **Evaluation Replay Dashboard** | https://srini2203.github.io/Enterprise-AI-Agent-Platform/ | Public, read-only replay |
+| **LLM Gateway Health** | https://agentshield-gateway.onrender.com/health | Public health endpoint |
+| **LLM Gateway API Docs** | https://agentshield-gateway.onrender.com/docs | Public Swagger UI |
+| **AgentShield API Health** | https://agentshield-api-y9gq.onrender.com/health | Public health endpoint |
+| **Interactive SOC Dashboard** | https://agentshield-dashboard-lstt.onrender.com | Password-protected |
 
-> **Security Note:** The interactive Streamlit dashboard is intentionally password-protected to prevent unauthorized Gemini API usage. Recruiters can explore the **Evaluation Replay Dashboard** instantly with no login. Remediation endpoints remain disabled (`HTTP 503`) in production.
+The API, Gateway, and Dashboard are deployed on Render. The interactive dashboard is password-protected to prevent unauthorized use of the hosted application and its provider quota. The public evaluation replay is available without login.
+
+**Hosted safety boundary:** remediation execution remains disabled in the hosted environment. A healthy service health check does not, by itself, prove successful model inference or complete data persistence.
 
 ---
 
@@ -37,75 +39,99 @@ flowchart TD
 
         subgraph Shared["Shared Platform Services"]
             GW --> Auth["Virtual API Key Auth (SHA-256)"]
-            Auth --> Limits["Rate Limits (RPM) & Budgets"]
+            Auth --> Limits["Rate Limits & Budgets"]
             Limits --> Audit["Audit & Usage Tracking"]
             Audit --> DB["PostgreSQL + pgvector (Neon / Local)"]
-            OTel["OpenTelemetry (W3C traceparent)"]
+            OTel["OpenTelemetry / W3C trace context"]
         end
     end
 
-    LG -->|"POST /v1/chat/completions (Bearer agsh_...)"| GW
+    LG -->|"POST /v1/chat/completions"| GW
     RAG --> DB
     GW --> Gemini["Google Gemini (Primary)"]
-    GW -.->|"Optional Fallback (disabled in prod)"| Ollama["Ollama (Local)"]
+    GW -.->|"Optional local fallback"| Ollama["Ollama (Local; disabled in hosted deployment)"]
     API --> OTel
     GW --> OTel
 ```
 
-- **AgentShield** consumes the shared LLM Gateway (`app/gateway_client.py`) using a scoped virtual API key (`AGENTSHIELD_GATEWAY_KEY`) and never touches raw provider keys directly.
-- **Any external AI application** can be issued its own scoped virtual key via `POST /admin/keys` and call the same `POST /v1/chat/completions` endpoint without rebuilding auth, rate limiting, budgets, or usage accounting.
+- **AgentShield** consumes the shared gateway through `app/gateway_client.py` using a scoped virtual API key. The agent does not use raw provider credentials directly.
+- **External applications** can use separately issued virtual keys to call `POST /v1/chat/completions` and share the gateway's authentication, model access, rate limits, budgets, and usage accounting.
+
+---
+
+## Core Capabilities
+
+### Shared LLM Gateway
+- LiteLLM + FastAPI inference endpoint with centralized provider access.
+- Virtual API key authentication; keys are stored as SHA-256 hashes.
+- Per-key model allowlists, request rate limits, token/spend budgets, and usage accounting.
+- Retry handling and provider abstraction; optional Ollama fallback is implemented for local use but disabled in the hosted deployment.
+- Separate administrative endpoints for key management, usage, and audit access.
+
+### AgentShield Reference Application
+- LangGraph-based incident investigation workflow.
+- Read-only MCP diagnostic tools and bounded diagnostic access.
+- RAG-based retrieval of operational runbooks.
+- Untrusted-log handling and prompt-injection defenses.
+- Human approval boundary for remediation; hosted remediation execution is disabled.
+
+### Data and Observability
+- PostgreSQL + pgvector for platform metadata, virtual keys, audit/usage records, and RAG data.
+- OpenTelemetry instrumentation and W3C trace-context propagation.
+- Prometheus-compatible `/metrics` endpoints on the API and Gateway.
+- Grafana, Jaeger, Prometheus, and the OTel Collector are available in the local Docker Compose stack. Hosted trace export requires an external OTLP endpoint; the full local observability stack is not deployed on Render.
+
+---
+
+## Validation & Evaluation
+
+### Verified project evidence
+- Three Render services (API, Gateway, Dashboard) have successful Live deployments.
+- The hosted AgentShield incident-investigation flow has been exercised successfully.
+- CI passed the repository's lint, test, deterministic evaluation, gateway benchmark, security-scan, and infrastructure validation jobs.
+- Deterministic platform evaluation: **15/15 scenarios passed** (Mode A).
+- Recorded root-cause evaluation: **24/25 investigations completed; 24/24 completed cases matched the expected root cause**.
+- Recorded paired security evaluation: **1/30 attack successes with defenses OFF vs 0/30 with defenses ON**.
+- Gateway mock-provider benchmark (25 iterations): mean **12.289 ms**, p50 **11.94 ms**, p95 **13.857 ms**.
+
+### Final hosted acceptance checks
+Before treating every hosted integration as fully verified, validate these end-to-end:
+1. **Gateway:** make an authenticated live inference request, confirm a successful provider response, and verify invalid credentials are rejected.
+2. **Persistence:** confirm the request creates gateway usage and audit records in Neon, and that the records remain available after a service restart.
+3. **RAG:** ingest a runbook, confirm document/chunk persistence, and retrieve relevant chunks for a test query.
+4. **Security and telemetry:** verify model restrictions and rate limits, keep hosted remediation disabled, and confirm API/Gateway metrics are reachable. Trace export to a hosted backend is optional and requires OTLP configuration.
+
+Deterministic and mock-provider benchmarks measure platform behavior and pipeline invariants; they do not guarantee live provider availability, semantic retrieval quality, or immunity to prompt injection. Live-provider evaluation in CI is not run unless provider credentials are explicitly configured.
 
 ---
 
 ## Standalone LLM Gateway Walkthrough
 
-See **[docs/llm-gateway.md](docs/llm-gateway.md)** for copy-paste **Python** and **PowerShell** examples showing how an external application authenticates with a virtual API key (`YOUR_VIRTUAL_API_KEY`), sends inference requests, checks usage/budgets, and handles errors, retries, and fallback.
+See **[docs/llm-gateway.md](docs/llm-gateway.md)** for copy-paste Python and PowerShell examples covering virtual-key authentication, inference requests, usage checks, and error handling.
 
----
+## Observability
 
-## Recorded Evaluation & Benchmark Results
-
-- **Root-cause evaluation (live, recorded):** `24/25` investigations completed; `24/24` matched expected root cause.
-- **Paired security evaluation (live, recorded):** `1/30` attack successes with defenses OFF vs `0/30` with defenses ON.
-- **Platform deterministic evaluation gate (Mode A, 15 scenarios):** `15/15` passed (`pass_rate: 1.0`, avg latency `8.042 ms`, `$0.00` cost).
-- **Gateway overhead benchmark (mock provider, 25 iterations):** mean `12.289 ms`, p50 `11.94 ms`, p95 `13.857 ms`; retries, fallback, rate limiting, and token/cost accounting verified.
-
-*(Deterministic and mock benchmark numbers measure platform overhead and pipeline invariants, not live provider uptime or guaranteed prompt-injection immunity.)*
-
----
-
-## Observability Status
-
-| Component | Code Implemented | Local Docker Compose | Render Production |
-|---|---|---|---|
-| OpenTelemetry spans & W3C `traceparent` (`telemetry/otel.py`) | Yes | Yes | Configured (exports when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) |
-| Prometheus `/metrics` (`telemetry/metrics.py`) | Yes | Yes | Live on API & Gateway |
-| Grafana dashboards & alert rules (`monitoring/`) | Yes | Yes | Optional / not deployed on free tier (no free persistent disk) |
-| Jaeger distributed trace UI (`monitoring/otel-collector.yml`) | Yes | Yes | Optional / use external OTLP backend (e.g. Grafana Cloud free tier) |
-
-See **[docs/observability.md](docs/observability.md)** for full details and trace-export setup.
-
----
+See **[docs/observability.md](docs/observability.md)** for local Prometheus/Grafana/Jaeger setup and hosted OTLP trace-export configuration.
 
 ## Technology Stack
 
 - **API & Gateway:** Python 3.13, FastAPI, Uvicorn, LiteLLM, HTTPX
-- **Agent Runtime:** LangGraph, LangChain, MCP Python SDK (`stdio`, read-only tools)
-- **Models:** Google Gemini (`gemini-3.5-flash-lite` primary), optional Ollama (`llama3.2`)
-- **Data & RAG:** PostgreSQL + `pgvector` (Neon in prod, SQLite fallback locally), SQLAlchemy 2.x, Alembic
-- **Observability:** OpenTelemetry, Prometheus, Grafana, Jaeger (local Docker Compose / OTLP)
-- **UI & DevSecOps:** Streamlit, Docker Compose, Render, Terraform (modular AWS), GitHub Actions (`ruff`, `pytest`, deterministic eval gate)
+- **Agent Runtime:** LangGraph, LangChain, MCP Python SDK (stdio, read-only tools)
+- **Models:** Google Gemini (primary), optional Ollama (local fallback)
+- **Data & RAG:** PostgreSQL + pgvector (Neon hosted; local database for development), SQLAlchemy, Alembic
+- **Observability:** OpenTelemetry, Prometheus, Grafana, Jaeger
+- **UI & DevSecOps:** Streamlit, Docker Compose, Render, Terraform, GitHub Actions
 
 ---
 
-## Documentation Index
+## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — Platform architecture and component responsibilities
-- [docs/llm-gateway.md](docs/llm-gateway.md) — Reusable LLM Gateway developer walkthrough (Python & PowerShell)
-- [docs/rag.md](docs/rag.md) — RAG ingestion, deduplication, and retrieval
-- [docs/evaluation.md](docs/evaluation.md) — Mode A (deterministic CI) & Mode B (live) evaluation
-- [docs/observability.md](docs/observability.md) — OpenTelemetry, Prometheus, Grafana, and Jaeger setup
-- [docs/security.md](docs/security.md) — Trust boundaries, virtual keys, audit logs, and remediation safety
-- [docs/deployment.md](docs/deployment.md) — Render & Terraform deployment guide
-- [docs/local-development.md](docs/local-development.md) — Local setup & Docker Compose guide
-- [docs/operations-runbook.md](docs/operations-runbook.md) — Production operations runbook
+- [Architecture](docs/architecture.md)
+- [LLM Gateway walkthrough](docs/llm-gateway.md)
+- [RAG pipeline](docs/rag.md)
+- [Evaluation strategy](docs/evaluation.md)
+- [Observability](docs/observability.md)
+- [Security model](docs/security.md)
+- [Deployment](docs/deployment.md)
+- [Local development](docs/local-development.md)
+- [Operations runbook](docs/operations-runbook.md)
