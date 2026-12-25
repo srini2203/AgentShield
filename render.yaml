@@ -19,6 +19,12 @@ services:
         value: /tmp/agentshield.db
       - key: GEMINI_API_KEY
         sync: false
+      - key: PLATFORM_DATABASE_URL
+        sync: false
+      - key: AGENTSHIELD_GATEWAY_URL
+        value: https://agentshield-gateway.onrender.com
+      - key: AGENTSHIELD_GATEWAY_KEY
+        sync: false
 
   # Streamlit dashboard
   - type: web
@@ -42,3 +48,5 @@ services:
           type: web
           name: agentshield-api
           envVarKey: RENDER_EXTERNAL_URL
+      - key: AGENTSHIELD_GATEWAY_URL
+        value: https://agentshield-gateway.onrender.com
