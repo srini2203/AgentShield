@@ -316,6 +316,13 @@ def _render_overview(health_data, status_data):
 def _render_incident_controls(base_url):
     st.subheader("Incident Simulation")
 
+    if "incident_feedback" in st.session_state:
+        level, msg = st.session_state.pop("incident_feedback")
+        if level == "error":
+            st.error(msg)
+        else:
+            st.success(msg)
+
     cols = st.columns(3)
 
     for index, (scenario, label, help_text) in enumerate(SCENARIOS):
@@ -329,16 +336,18 @@ def _render_incident_controls(base_url):
                 response, error = _api_post(
                     base_url,
                     f"/api/incidents/{scenario}",
+                    timeout=15.0,
                 )
 
                 if error:
-                    st.error(error)
+                    st.session_state["incident_feedback"] = ("error", error)
                 else:
-                    st.success(
+                    st.session_state["incident_feedback"] = (
+                        "success",
                         response.get(
                             "message",
                             "Scenario activated.",
-                        )
+                        ),
                     )
 
                 st.rerun()
@@ -347,16 +356,18 @@ def _render_incident_controls(base_url):
         response, error = _api_post(
             base_url,
             "/api/reset",
+            timeout=15.0,
         )
 
         if error:
-            st.error(error)
+            st.session_state["incident_feedback"] = ("error", error)
         else:
-            st.success(
+            st.session_state["incident_feedback"] = (
+                "success",
                 response.get(
                     "message",
                     "Scenarios reset.",
-                )
+                ),
             )
 
         st.rerun()
