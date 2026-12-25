@@ -65,28 +65,24 @@ def session_scope(engine: Engine) -> Iterator[Session]:
         session.close()
 
 
-def _set_platform_search_path(dbapi_connection, _connection_record) -> None:
-    """Keep every pooled PostgreSQL connection inside the platform schema."""
-    cursor = dbapi_connection.cursor()
-    try:
-        cursor.execute("SET search_path TO agentshield_platform, public")
-    finally:
-        cursor.close()
+def _set_platform_search_path(connection) -> None:
+    """Select the platform schema for each transaction, including PgBouncer transactions."""
+    connection.exec_driver_sql("SET LOCAL search_path TO agentshield_platform, public")
 
 
 def init_platform_db(database_url: Optional[str] = None, engine: Optional[Engine] = None) -> Engine:
     """Initialize the isolated PostgreSQL schema or local SQLite development schema."""
     eng = engine or create_platform_engine(database_url)
     if eng.dialect.name == "postgresql":
-        if not event.contains(eng, "connect", _set_platform_search_path):
-            event.listen(eng, "connect", _set_platform_search_path)
-        # Create tables on the same connection after explicitly selecting the
-        # platform schema. This avoids relying on pooled connection state while
-        # SQLAlchemy performs its metadata existence checks and DDL.
+        # Neon pooled connections may use transaction pooling, which does not
+        # preserve session-level SET commands. SET LOCAL at each transaction
+        # ensures ORM queries resolve platform tables in the intended schema.
+        if not event.contains(eng, "begin", _set_platform_search_path):
+            event.listen(eng, "begin", _set_platform_search_path)
         with eng.begin() as conn:
             conn.execute(text("CREATE SCHEMA IF NOT EXISTS agentshield_platform"))
             conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public"))
-            conn.execute(text("SET search_path TO agentshield_platform, public"))
+            conn.execute(text("SET LOCAL search_path TO agentshield_platform, public"))
             Base.metadata.create_all(bind=conn)
     else:
         Base.metadata.create_all(bind=eng)
