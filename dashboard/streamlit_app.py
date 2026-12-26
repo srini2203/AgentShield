@@ -86,8 +86,7 @@ def _api_get(
 
         if response.status_code >= 400:
             return None, (
-                f"GET {path}: HTTP {response.status_code} - "
-                f"{response.text}"
+                f"GET {path}: HTTP {response.status_code}"
             )
 
         return response.json(), None
@@ -110,8 +109,7 @@ def _api_post(
 
         if response.status_code >= 400:
             return None, (
-                f"POST {path}: HTTP {response.status_code} - "
-                f"{response.text}"
+                f"POST {path}: HTTP {response.status_code}"
             )
 
         return response.json(), None
@@ -965,7 +963,7 @@ def _render_platform_operations(base_url: str) -> None:
     st.subheader("Platform & LLM Gateway Monitoring")
 
     plat_health, plat_err = _api_get(base_url, "/api/platform/health")
-    gw_usage, _ = _api_get(base_url, "/api/platform/gateway/usage")
+    gw_usage, usage_err = _api_get(base_url, "/api/platform/gateway/usage")
 
     gw_url = _gateway_url()
     gw_health = None
@@ -984,9 +982,9 @@ def _render_platform_operations(base_url: str) -> None:
         c2.metric("Gemini Configured", "Yes" if provs.get("gemini", {}).get("configured") else "No")
         c3.metric("Ollama Enabled", "Yes" if provs.get("ollama", {}).get("enabled") else "Optional/Off")
     else:
-        c1.metric("Gateway Service", "Embedded / Local")
-        c2.metric("Gemini Configured", "Via .env")
-        c3.metric("Ollama Enabled", os.environ.get("OLLAMA_ENABLED", "false"))
+        c1.metric("Gateway Service", "Unavailable")
+        c2.metric("Gemini Configured", "Unknown")
+        c3.metric("Ollama Enabled", "Unknown")
 
     if plat_health and not plat_err:
         db_info = plat_health.get("platform_db", {})
@@ -996,6 +994,11 @@ def _render_platform_operations(base_url: str) -> None:
         )
     else:
         c4.metric("Platform DB", "Unavailable")
+
+    if plat_err:
+        st.warning(f"Platform health unavailable. {plat_err}")
+    if usage_err:
+        st.warning(f"Gateway usage unavailable. {usage_err}")
 
     if gw_usage:
         st.markdown("#### Gateway Usage, Cost & Resilience")
@@ -1009,7 +1012,9 @@ def _render_platform_operations(base_url: str) -> None:
 
     st.divider()
     st.markdown("#### RAG Operational Knowledge Base")
-    rag_docs, _ = _api_get(base_url, "/api/platform/rag/documents")
+    rag_docs, rag_err = _api_get(base_url, "/api/platform/rag/documents")
+    if rag_err:
+        st.warning(f"Runbooks unavailable. {rag_err}")
     if rag_docs and rag_docs.get("documents"):
         st.dataframe(rag_docs["documents"], use_container_width=True, hide_index=True)
 
@@ -1031,17 +1036,21 @@ def _render_platform_operations(base_url: str) -> None:
 
     st.divider()
     st.markdown("#### LLMOps Evaluation Runs")
-    eval_data, _ = _api_get(base_url, "/api/platform/evaluations")
+    eval_data, eval_err = _api_get(base_url, "/api/platform/evaluations")
     if eval_data and eval_data.get("runs"):
         st.dataframe(eval_data["runs"], use_container_width=True, hide_index=True)
+    elif eval_err:
+        st.warning(f"Evaluations unavailable. {eval_err}")
     else:
         st.info("No evaluation runs recorded yet. Run `python -m evaluation.platform_eval --mode deterministic`.")
 
     st.divider()
     st.markdown("#### Platform Audit Events")
-    audit_data, _ = _api_get(base_url, "/api/platform/audit", params={"limit": 30})
+    audit_data, audit_err = _api_get(base_url, "/api/platform/audit", params={"limit": 30})
     if audit_data and audit_data.get("events"):
         st.dataframe(audit_data["events"], use_container_width=True, hide_index=True)
+    elif audit_err:
+        st.warning(f"Audit events unavailable. {audit_err}")
     else:
         st.info("No audit events recorded yet.")
 
@@ -1054,7 +1063,7 @@ def _render_platform_admin() -> None:
     gw_url = _gateway_url()
     admin_token = st.text_input(
         "Gateway Admin Token",
-        value=os.environ.get("GATEWAY_ADMIN_TOKEN", ""),
+        value="",
         type="password",
     )
     headers = {"Authorization": f"Bearer {admin_token}"} if admin_token else {}

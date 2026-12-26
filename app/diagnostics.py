@@ -35,16 +35,7 @@ def _path_to_sqlite_uri(resolved: Path) -> str:
     characters that are special in URIs (space, #, ?, %) as required by
     the SQLite URI filename specification (section 3.1).
     """
-    # Normalise to forward slashes; sqlite3 on Windows accepts both.
-    posix_path = resolved.as_posix()
-    # Percent-encode characters that have special meaning in a URI path.
-    _ENCODE = {" ": "%20", "#": "%23", "?": "%3F", "%": "%25"}
-    for char, encoded in _ENCODE.items():
-        posix_path = posix_path.replace(char, encoded)
-    # Ensure the path is absolute (starts with /).
-    if not posix_path.startswith("/"):
-        posix_path = "/" + posix_path
-    return f"file:{posix_path}?mode=ro&nolock=1"
+    return f"{resolved.resolve().as_uri()}?mode=ro&nolock=1"
 
 
 @contextmanager

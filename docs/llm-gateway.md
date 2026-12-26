@@ -71,6 +71,7 @@ Invoke-RestMethod -Method Get `
 
 - **Authentication & Hashing:** Keys (`agsh_...`) are stored only as SHA-256 hashes in `virtual_api_keys` (`agentshield_platform` schema on Neon PostgreSQL).
 - **Model Allowlist:** Disallowed models return `HTTP 403` and log a denied `AuditEvent`.
-- **Rate Limits & Budgets:** Exceeding `rate_limit_rpm`, `token_budget`, or `spend_budget_usd` returns `HTTP 429`.
-- **Retries & Provider Params:** Transient errors trigger exponential backoff retries (`max_retries=2`). Unsupported model parameters (such as `temperature` for `gemini/gemini-3.5-flash-lite` in LiteLLM `1.114.2`) are automatically omitted using `litellm.get_supported_openai_params()`.
+- **Rate Limits & Budgets:** Requests are rejected with `HTTP 429` when the process-local rate limit or recorded token/spend budget is exhausted. Budgets are checked before inference and updated afterward, so concurrent or large requests can exceed them. Distributed enforcement requires a shared limiter and atomic reservations.
+- **Retries & Provider Params:** Provider errors trigger exponential backoff retries (`max_retries=2`). Unsupported temperature parameters are omitted using `litellm.get_supported_openai_params()`.
 - **Fallback Limitation:** Automatic Gemini -> Ollama fallback is implemented and tested with deterministic mocks, but **Ollama is disabled in production on Render** (`OLLAMA_ENABLED=false`).
+- **Admin authentication:** Send `Authorization: Bearer <admin token>` using the value configured on the gateway as `GATEWAY_ADMIN_TOKEN`. Missing or mismatched bearer credentials return 401 when the token is configured. Production with no configured token returns 503. Agent virtual keys do not authorize admin routes.

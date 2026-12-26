@@ -252,6 +252,55 @@ def test_gateway_benchmark_measures_controlled_fallback_reliability() -> None:
     assert report["overhead_ms"]["p95"] >= 0
 
 
+def test_fallback_respects_key_allowlist_and_hides_provider_errors(tmp_path, monkeypatch) -> None:
+    adapter = _MockProviderAdapter(always_fail_primary=True)
+    client, engine = _make_gateway_client(tmp_path, adapter, monkeypatch)
+    with client:
+        _, secret = issue_virtual_key(
+            engine, name="restricted", agent_id="restricted",
+            allowed_models=["gemini-3.5-flash-lite"],
+        )
+        response = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {secret}"},
+            json={"model": "gemini-3.5-flash-lite", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert response.status_code == 502
+        assert "Primary Gemini unavailable" not in response.text
+        assert "ollama/llama3.2" not in adapter.calls
+    engine.dispose()
+
+
+def test_admin_fails_closed_in_production_without_configuration(tmp_path, monkeypatch) -> None:
+    client, engine = _make_gateway_client(tmp_path, _MockProviderAdapter(), monkeypatch)
+    monkeypatch.setenv("AGENTSHIELD_ENV", "production")
+    monkeypatch.delenv("GATEWAY_ADMIN_TOKEN")
+    with client:
+        assert client.get("/admin/keys").status_code == 503
+        monkeypatch.setenv("GATEWAY_ADMIN_TOKEN", "test-admin-secret")
+        assert client.get("/admin/keys", headers={"Authorization": "Bearer incorrect"}).status_code == 401
+    engine.dispose()
+
+
+def test_disabled_ollama_and_empty_allowlist_are_rejected(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("OLLAMA_ENABLED", raising=False)
+    client, engine = _make_gateway_client(tmp_path, _MockProviderAdapter(), monkeypatch)
+    with client:
+        _, secret = issue_virtual_key(
+            engine, name="ollama", agent_id="ollama", allowed_models=["ollama/llama3.2"],
+        )
+        response = client.post(
+            "/v1/chat/completions", headers={"Authorization": f"Bearer {secret}"},
+            json={"model": "ollama/llama3.2", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert response.status_code == 403
+        assert client.post(
+            "/admin/keys", headers={"Authorization": "Bearer test-admin-secret"},
+            json={"name": "empty", "agent_id": "empty", "allowed_models": []},
+        ).status_code == 422
+    engine.dispose()
+
+
 def test_litellm_provider_omits_unsupported_temperature_param(monkeypatch) -> None:
     """LiteLLMProviderAdapter omits temperature for models that do not support it (e.g. gemini-3.5-flash-lite)."""
     import asyncio

@@ -247,7 +247,7 @@ def authorize_virtual_key(
                 )
                 raise GatewayAuthError("Virtual API key has expired.", status_code=403, reason="expired")
 
-        if requested_model and key_obj.allowed_models and requested_model not in key_obj.allowed_models:
+        if requested_model and requested_model not in key_obj.allowed_models:
             record_audit_event(
                 engine,
                 actor=key_obj.agent_id,

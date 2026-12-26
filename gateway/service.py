@@ -89,6 +89,9 @@ class GatewayService:
                 ).inc()
                 raise
 
+            if spec.provider == "ollama" and not is_ollama_enabled():
+                raise GatewayAuthError("Ollama provider is disabled.", status_code=403, reason="provider_disabled")
+
             span.set_attribute("agentshield.agent_id", key_obj.agent_id)
             span.set_attribute("agentshield.model", spec.model_id)
             span.set_attribute("agentshield.provider", spec.provider)
@@ -128,6 +131,7 @@ class GatewayService:
                 result is None
                 and allow_fallback
                 and spec.fallback_model
+                and spec.fallback_model in key_obj.allowed_models
                 and (is_ollama_enabled() or not isinstance(self.provider_adapter, LiteLLMProviderAdapter))
             ):
                 fallback_spec = resolve_model_spec(spec.fallback_model)
@@ -190,7 +194,7 @@ class GatewayService:
                     details={"error_type": type(last_error).__name__ if last_error else "Unknown"},
                     trace_id=trace_id,
                 )
-                raise RuntimeError(f"All LLM providers failed: {last_error}")
+                raise RuntimeError("LLM provider request failed.")
 
             cost_usd = estimate_cost_usd(
                 active_spec, result.input_tokens, result.output_tokens

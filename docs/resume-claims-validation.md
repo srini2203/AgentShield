@@ -32,7 +32,7 @@ This document maps the five AgentShield resume bullets to reproducible evidence.
 - Verify gateway keys/usage, incident investigation records, audit events, and RAG data are persisted under PostgreSQL schema `agentshield_platform`, with pgvector enabled.
 - Run Alembic migrations against PostgreSQL and verify vector similarity queries against the PostgreSQL backend (not SQLite fallback).
 - CI must pass Ruff, pytest, deterministic evaluation, dependency audit, Docker builds, Terraform format/validate, TFLint and Checkov.
-- Latest successful CI run: [GitHub Actions run 50962899475](https://github.com/srini2203/AgentShield/actions/runs/50962899475). PostgreSQL migration, schema isolation, pgvector retrieval, incident-record persistence, deterministic evaluation, dependency audit, Docker builds, Terraform validation, TFLint and Checkov all passed. The full workflow took about 107 seconds; the deterministic evaluation step took about 1 second, so do not claim the entire CI workflow completes in 30 seconds.
+- CI for commit `5c344fa` passed in [GitHub Actions run 51823717895](https://github.com/srini2203/Enterprise-AI-Agent-Platform/actions/runs/51823717895). PostgreSQL migration, schema isolation, pgvector retrieval, incident-record persistence, deterministic evaluation, dependency audit, Docker builds, Terraform validation, TFLint and Checkov passed. The live LLM evaluation was skipped.
 
 ## Dependency audit exception
 

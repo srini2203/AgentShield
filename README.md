@@ -87,10 +87,12 @@ flowchart TD
 
 ### Verified project evidence
 - Three Render services (API, Gateway, Dashboard) have successful Live deployments.
-- The hosted AgentShield incident-investigation flow has been exercised successfully.
+- On 2026-12-26, a hosted gateway request returned a Gemini completion with fallback disabled and nonzero token usage. A hosted investigation returned a structured Gemini diagnosis. Render logs show successful gateway and investigation requests at the same time.
+- Render logs also show successful platform health, gateway usage, audit, RAG document and evaluation requests on 2026-12-25. These historical HTTP responses do not establish the contents of every dashboard view.
+- The hosted services were running commit `5c344fa` during verification. Local audit fixes require a separate CI run and deployment before they can be considered hosted.
 - CI passed the repository's lint, test, deterministic evaluation, gateway benchmark, security-scan, and infrastructure validation jobs.
 - Deterministic platform evaluation: **15/15 scenarios passed** (Mode A).
-- Recorded root-cause evaluation: **24/25 investigations completed; 24/24 completed cases matched the expected root cause**.
+- Recorded root-cause evaluation: **24/25 investigations completed**. The checked-in review CSV is pending manual scoring, so root-cause accuracy remains unverified.
 - Recorded paired security evaluation: **1/30 attack successes with defenses OFF vs 0/30 with defenses ON**.
 - Gateway mock-provider benchmark (25 iterations): mean **12.289 ms**, p50 **11.94 ms**, p95 **13.857 ms**.
 

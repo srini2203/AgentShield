@@ -16,7 +16,7 @@ Configuration is supplied through environment variables. For local development, 
 | `AGENTSHIELD_API_URL` | Dashboard | Base URL of the AgentShield API |
 | `AGENTSHIELD_GATEWAY_URL` | API | Base URL of the standalone LLM Gateway |
 | `AGENTSHIELD_GATEWAY_KEY` | API | Scoped virtual key used by AgentShield when calling the gateway |
-| `AGENTSHIELD_DISABLE_REMEDIATION` | API | Set to `true` to disable incident controls and remediation endpoints |
+| `AGENTSHIELD_DISABLE_REMEDIATION` | API | Set to `true` to disable approval and remediation endpoints |
 
 ## Gateway configuration
 

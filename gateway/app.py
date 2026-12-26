@@ -42,7 +42,7 @@ class ChatCompletionRequest(BaseModel):
 class IssueKeyRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     agent_id: str = Field(..., min_length=1, max_length=64)
-    allowed_models: list[str] = Field(default_factory=lambda: ["gemini-3.5-flash-lite"])
+    allowed_models: list[str] = Field(default_factory=lambda: ["gemini-3.5-flash-lite"], min_length=1)
     rate_limit_rpm: int = Field(default=60, ge=1, le=10000)
     token_budget: Optional[int] = Field(default=None, ge=1)
     spend_budget_usd: Optional[float] = Field(default=None, ge=0.0)
@@ -63,7 +63,7 @@ def _require_admin(authorization: Optional[str]) -> None:
         raise HTTPException(status_code=503, detail="Gateway admin authentication is not configured.")
     if expected:
         supplied = _extract_bearer_token(authorization) or ""
-        if not hmac.compare_digest(supplied, expected):
+        if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             raise HTTPException(status_code=401, detail="Invalid gateway admin token.")
 
 

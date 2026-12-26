@@ -436,7 +436,7 @@ def create_app(db_path: Optional[Path | str] = None) -> FastAPI:
                 event_type="remediation_approval",
                 resource=payload.incident,
                 action=payload.action,
-                decision="approved",
+                decision="pending",
                 details={"approval_id": res.get("approval_id")},
             )
             return res

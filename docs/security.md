@@ -8,7 +8,7 @@ This document describes controls implemented in the repository and distinguishes
 2. **Separated runbook context** — retrieved RAG runbooks are placed in a separate context section from untrusted logs and system policy.
 3. **Gateway policy enforcement** — virtual API keys are checked centrally for expiry, revocation, model allowlists, rate limits, and configured token/spend budgets.
 4. **Read-only MCP diagnostics** — the MCP server exposes four allowlisted read-only diagnostic tools for application logs, metrics, database health, and deployment history. The SQLite diagnostic connection is opened read-only.
-5. **Approval-gated remediation** — the local application supports an explicit approval lifecycle for allowlisted incident/action combinations. Approvals are single-use and expire after five minutes. The remediation path performs sandbox validation using a restricted Docker invocation.
+5. **Approval-gated remediation** — the local application creates pending records for allowlisted incident/action combinations. Execution consumes a record once within five minutes and performs sandbox validation. The shared API bearer token does not establish a distinct human approver or enforce separation of duties. Operators must review requests before execution.
 6. **Secret hygiene and audit events** — virtual API keys are stored as SHA-256 hashes; audit events capture administrative and platform actions. Telemetry is designed not to record raw prompts or credentials.
 7. **Hosted demo restrictions** — the Render Blueprint sets `AGENTSHIELD_DISABLE_REMEDIATION=true`, and the dashboard requires a configured password.
 
@@ -27,7 +27,7 @@ See [configuration.md](configuration.md) and [api-reference.md](api-reference.md
 - Prompt-injection defenses are layered input hygiene and context separation, not a proof of immunity to prompt injection.
 - Read-only MCP tools constrain the diagnostic tool surface, but do not establish the security of every possible external integration.
 - The current RAG embedder is deterministic feature hashing, not a pretrained semantic embedding model.
-- The hosted Render deployment uses ephemeral `/tmp` SQLite state and does not include the complete PostgreSQL/gateway/observability stack.
+- The hosted Render deployment uses ephemeral `/tmp` simulator SQLite state and a separate PostgreSQL platform store. The local observability stack is not included in the Render Blueprints.
 - The hosted demo disables remediation. Do not enable remediation on a public deployment without reviewing operator identity, authorization, sandbox isolation, network policy, action allowlists, idempotency, audit, and recovery controls.
 - A local Docker sandbox validation path is not equivalent to a hardened multi-tenant execution environment.
 

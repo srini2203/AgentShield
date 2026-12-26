@@ -119,5 +119,5 @@ def check_platform_db_health(engine: Engine) -> dict[str, Any]:
             "dialect": engine.dialect.name,
             "pgvector_enabled": False,
             "latency_ms": latency_ms,
-            "error": str(exc),
+            "error": type(exc).__name__,
         }

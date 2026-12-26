@@ -84,6 +84,9 @@ async def invoke_gateway_structured(
     gateway_url = os.environ.get("AGENTSHIELD_GATEWAY_URL")
     gateway_key = os.environ.get("AGENTSHIELD_GATEWAY_KEY")
 
+    if gateway_url and not gateway_key:
+        raise RuntimeError("Remote gateway is configured without a scoped gateway key.")
+
     if gateway_url and gateway_key:
         headers: dict[str, str] = {"Authorization": f"Bearer {gateway_key}"}
         inject_trace_headers(headers)
@@ -94,7 +97,7 @@ async def invoke_gateway_structured(
                 json={"model": model, "messages": messages, "temperature": 0.0},
             )
             if resp.status_code >= 400:
-                raise RuntimeError(f"LLM Gateway returned HTTP {resp.status_code}: {resp.text}")
+                raise RuntimeError(f"LLM Gateway returned HTTP {resp.status_code}.")
             gw_result = resp.json()
     else:
         service, scoped_key = _get_embedded_gateway()

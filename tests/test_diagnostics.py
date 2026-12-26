@@ -12,6 +12,25 @@ from app.diagnostics import _path_to_sqlite_uri, _readonly_connection, get_datab
 from app.logging_config import JsonLogFormatter
 
 
+def test_readonly_connection_handles_uri_characters(tmp_path: Path) -> None:
+    path = tmp_path / "space # percent%.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE example (id INTEGER)")
+    with _readonly_connection(path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM example").fetchone()[0] == 0
+
+
+def test_dashboard_does_not_display_response_bodies_on_errors() -> None:
+    from dashboard.streamlit_app import _api_get
+
+    response = type("Response", (), {"status_code": 500, "text": "internal detail"})()
+    with patch("dashboard.streamlit_app.httpx.Client") as client:
+        client.return_value.__enter__.return_value.get.return_value = response
+        data, error = _api_get("http://api", "/api/status")
+    assert data is None
+    assert error == "GET /api/status: HTTP 500"
+
+
 def test_diagnostic_get_endpoints_do_not_mutate_application_state(
     client: TestClient,
     temp_db_path: Path,
