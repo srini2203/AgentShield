@@ -3,7 +3,7 @@
 This repository contains two deployment paths with different scopes:
 
 1. **Docker Compose** runs the multi-service platform locally for development and integration testing.
-2. **Render Blueprint** deploys the AgentShield API and dashboard as a restricted hosted demonstration.
+2. **Render Blueprints** deploy the AgentShield API, dashboard and gateway as a restricted hosted demonstration.
 
 Neither path alone establishes production readiness. A production rollout requires environment-specific security, persistence, networking, backup, scaling, and operational controls.
 

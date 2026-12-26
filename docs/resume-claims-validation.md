@@ -4,7 +4,7 @@ This document maps the five AgentShield resume bullets to reproducible evidence.
 
 ## 1. Multi-provider gateway
 
-- Run `python -m gateway.benchmark` for deterministic gateway control-plane overhead (mock provider; model generation excluded). Latest CI run: 100 iterations, 3.25 ms p95 overhead, 2.77 ms p50, 20/20 controlled fallback trials successful (100%). Fallback p95 was 20.653 ms.
+- Run `python -m gateway.benchmark` for deterministic gateway control-plane overhead (mock provider; model generation excluded). CI run 51906715293 measured 100 iterations, 5.776 ms p95 overhead, 3.856 ms p50, and 20/20 controlled fallback trials successful. Fallback p95 was 19.799 ms.
 - Run integration tests with a reachable Gemini API and a reachable Ollama instance to validate real provider routing and failover.
 - Report deterministic fallback rate and real-provider fallback rate separately. A mock-provider pass rate is not a production availability claim.
 
@@ -32,7 +32,7 @@ This document maps the five AgentShield resume bullets to reproducible evidence.
 - Verify gateway keys/usage, incident investigation records, audit events, and RAG data are persisted under PostgreSQL schema `agentshield_platform`, with pgvector enabled.
 - Run Alembic migrations against PostgreSQL and verify vector similarity queries against the PostgreSQL backend (not SQLite fallback).
 - CI must pass Ruff, pytest, deterministic evaluation, dependency audit, Docker builds, Terraform format/validate, TFLint and Checkov.
-- CI for commit `5c344fa` passed in [GitHub Actions run 51823717895](https://github.com/srini2203/Enterprise-AI-Agent-Platform/actions/runs/51823717895). PostgreSQL migration, schema isolation, pgvector retrieval, incident-record persistence, deterministic evaluation, dependency audit, Docker builds, Terraform validation, TFLint and Checkov passed. The live LLM evaluation was skipped.
+- CI for commit `18358ee` passed in [GitHub Actions run 51906715293](https://github.com/srini2203/Enterprise-AI-Agent-Platform/actions/runs/51906715293). PostgreSQL migration, schema isolation, pgvector retrieval, incident-record persistence, deterministic evaluation, dependency audit, Docker builds, Terraform validation, TFLint and Checkov passed. The live LLM evaluation was skipped.
 
 ## Dependency audit exception
 
@@ -41,7 +41,7 @@ The CI dependency audit ignores CVE-2026-137940 for Pillow because the upstream 
 
 ## Remaining live validation before final resume wording
 
-- Exercise real Gemini and Ollama provider calls and a real Gemini-to-Ollama fallback. The 100% result above is from a controlled mock-provider benchmark, not live provider availability.
+- The hosted Gemini gateway and investigation smoke tests passed on 26 December 2026. Real Ollama and Gemini-to-Ollama fallback remain unverified. The 100% fallback result above is from a controlled mock-provider benchmark.
 - Add `GEMINI_API_KEY` as a GitHub Actions repository secret to enable Mode B in CI.
 - Start the Compose stack and verify API-to-gateway traces in Jaeger and metrics in Grafana.
 - Checkov passes with explicit development-profile exceptions for Multi-AZ, enhanced RDS monitoring, 30-day log retention, full SQL statement logging, and the metadata-only Secrets Manager placeholder. Review these before any production deployment.

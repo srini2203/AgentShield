@@ -25,7 +25,7 @@ python run.py
 
 The API starts at `http://127.0.0.1:8000`; interactive API documentation is at `http://127.0.0.1:8000/docs`.
 
-When both `AGENTSHIELD_GATEWAY_URL` and `AGENTSHIELD_GATEWAY_KEY` are configured, AgentShield calls the standalone gateway over HTTP. Otherwise, the API creates an embedded `GatewayService` and a scoped AgentShield virtual key in the configured platform database.
+When `AGENTSHIELD_GATEWAY_URL` is configured, set `AGENTSHIELD_GATEWAY_KEY` as well. AgentShield then calls the standalone gateway over HTTP. With no gateway URL, the API can use an embedded `GatewayService` and a scoped key in the platform database.
 
 ### Start the dashboard
 

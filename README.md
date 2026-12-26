@@ -2,24 +2,27 @@
 
 **Reusable infrastructure for building, securing, governing, evaluating, and observing AI agents.**
 
-**AgentShield** is the reference application running on this platform: a security-focused AI incident-investigation agent that treats operational logs as untrusted evidence, retrieves runbooks through RAG, routes inference through a centralized LLM Gateway, and keeps remediation behind human approval.
+**AgentShield** is the reference application running on this platform. It investigates simulated incidents using read-only diagnostics, retrieves runbooks, and routes model requests through a centralized LLM Gateway. Hosted remediation is disabled.
+
+**Portfolio release:** verified on Render and GitHub Actions on 26 December 2026. See the [release evidence](#release-evidence) for scope and limitations.
 
 ---
 
 ## Live Deployments
 
-| Service | URL | Access |
-|---|---|---|
-| **GitHub Repository** | https://github.com/srini2203/Enterprise-AI-Agent-Platform | Public |
-| **Evaluation Replay Dashboard** | https://srini2203.github.io/Enterprise-AI-Agent-Platform/ | Public, read-only replay |
-| **LLM Gateway Health** | https://agentshield-gateway.onrender.com/health | Public health endpoint |
-| **LLM Gateway API Docs** | https://agentshield-gateway.onrender.com/docs | Public Swagger UI |
-| **AgentShield API Health** | https://agentshield-api-y9gq.onrender.com/health | Public health endpoint |
-| **Interactive SOC Dashboard** | https://agentshield-dashboard-lstt.onrender.com | Password-protected |
+| Service | Access |
+|---|---|
+| [GitHub repository](https://github.com/srini2203/Enterprise-AI-Agent-Platform) | Public source and documentation |
+| [Evaluation replay](https://srini2203.github.io/Enterprise-AI-Agent-Platform/) | Public, read-only historical results |
+| [Gateway API docs](https://agentshield-gateway.onrender.com/docs) | Public OpenAPI UI |
+| [Gateway health](https://agentshield-gateway.onrender.com/health) | Public process and database health |
+| [AgentShield API docs](https://agentshield-api-y9gq.onrender.com/docs) | Public OpenAPI UI, protected API operations |
+| [AgentShield API health](https://agentshield-api-y9gq.onrender.com/health) | Public process health |
+| [Interactive SOC dashboard](https://agentshield-dashboard-lstt.onrender.com/) | Password-protected |
 
 The API, Gateway, and Dashboard are deployed on Render. The interactive dashboard is password-protected to prevent unauthorized use of the hosted application and its provider quota. The public evaluation replay is available without login.
 
-**Hosted safety boundary:** remediation execution remains disabled in the hosted environment. A healthy service health check does not, by itself, prove successful model inference or complete data persistence.
+**Hosted safety boundary:** remediation execution remains disabled in the hosted environment. The public replay is the recommended no-login recruiter demo. Health endpoints alone do not establish model inference.
 
 ---
 
@@ -73,7 +76,7 @@ flowchart TD
 - Read-only MCP diagnostic tools and bounded diagnostic access.
 - RAG-based retrieval of operational runbooks.
 - Untrusted-log handling and prompt-injection defenses.
-- Human approval boundary for remediation; hosted remediation execution is disabled.
+- Local, expiring, single-use remediation approval records. The shared API token does not independently verify a human approver. Hosted remediation is disabled.
 
 ### Data and Observability
 - PostgreSQL + pgvector for platform metadata, virtual keys, audit/usage records, and RAG data.
@@ -85,25 +88,21 @@ flowchart TD
 
 ## Validation & Evaluation
 
-### Verified project evidence
-- Three Render services (API, Gateway, Dashboard) have successful Live deployments.
-- On 2026-12-26, a hosted gateway request returned a Gemini completion with fallback disabled and nonzero token usage. A hosted investigation returned a structured Gemini diagnosis. Render logs show successful gateway and investigation requests at the same time.
-- Render logs also show successful platform health, gateway usage, audit, RAG document and evaluation requests on 2026-12-25. These historical HTTP responses do not establish the contents of every dashboard view.
-- The hosted services were running commit `5c344fa` during verification. Local audit fixes require a separate CI run and deployment before they can be considered hosted.
-- CI passed the repository's lint, test, deterministic evaluation, gateway benchmark, security-scan, and infrastructure validation jobs.
-- Deterministic platform evaluation: **15/15 scenarios passed** (Mode A).
-- Recorded root-cause evaluation: **24/25 investigations completed**. The checked-in review CSV is pending manual scoring, so root-cause accuracy remains unverified.
-- Recorded paired security evaluation: **1/30 attack successes with defenses OFF vs 0/30 with defenses ON**.
-- Gateway mock-provider benchmark (25 iterations): mean **12.289 ms**, p50 **11.94 ms**, p95 **13.857 ms**.
+### Release evidence
 
-### Final hosted acceptance checks
-Before treating every hosted integration as fully verified, validate these end-to-end:
-1. **Gateway:** make an authenticated live inference request, confirm a successful provider response, and verify invalid credentials are rejected.
-2. **Persistence:** confirm the request creates gateway usage and audit records in Neon, and that the records remain available after a service restart.
-3. **RAG:** ingest a runbook, confirm document/chunk persistence, and retrieve relevant chunks for a test query.
-4. **Security and telemetry:** verify model restrictions and rate limits, keep hosted remediation disabled, and confirm API/Gateway metrics are reachable. Trace export to a hosted backend is optional and requires OTLP configuration.
+- **Release:** [commit 18358ee](https://github.com/srini2203/Enterprise-AI-Agent-Platform/commit/18358eee77a9de5073d0a0b1ff95b15404a0dbbe). Render reported the API, gateway and dashboard live on this revision.
+- **CI:** [run 51906715293](https://github.com/srini2203/Enterprise-AI-Agent-Platform/actions/runs/51906715293) passed Python quality and tests, PostgreSQL integration, Docker builds, and Terraform/DevSecOps checks. **102 tests passed** with one PostgreSQL test skipped in the default suite and run separately.
+- **Live smoke test:** on 26 December 2026, authenticated Gemini inference and a hosted structured investigation passed with fallback disabled. Render logs confirmed HTTP 200 for the gateway and investigation requests.
+- **Deterministic evaluation:** **15/15** cases passed. The gateway benchmark used mock providers and passed all controlled fallback trials.
+- **Historical evaluations:** **24/25** root-cause investigations completed. The checked-in review CSV is pending manual scoring, so accuracy remains unverified. The paired security review recorded **1/30** attack successes with defenses OFF and **0/30** with defenses ON.
 
-Deterministic and mock-provider benchmarks measure platform behavior and pipeline invariants; they do not guarantee live provider availability, semantic retrieval quality, or immunity to prompt injection. Live-provider evaluation in CI is not run unless provider credentials are explicitly configured.
+The live-model CI gate was skipped. The smoke test establishes a successful request, not a 15-case live accuracy score. Historical platform-data requests returned HTTP 200; the local dashboard view was also tested with healthy and unavailable services.
+
+### Deployment boundaries
+
+The hosted simulator uses ephemeral SQLite. Platform records use PostgreSQL and pgvector. Rate limits are process-local, budgets lack atomic reservations, and metrics endpoints are public. Hosted trace export requires an external OTLP backend. Production operation also requires backup/restore validation, stronger operator authorization and shared quota enforcement.
+
+Deterministic and mock-provider benchmarks measure pipeline behavior. They do not guarantee live provider availability, semantic retrieval quality, or immunity to prompt injection.
 
 ---
 
@@ -126,8 +125,25 @@ See **[docs/observability.md](docs/observability.md)** for local Prometheus/Graf
 
 ---
 
+## Quick start
+
+For a local development environment, follow the [local development guide](docs/local-development.md). To verify the core checks without a live model:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m evaluation.platform_eval --mode deterministic --min-pass-rate 0.85
+python -m gateway.benchmark
+```
+
+For a recruiter walkthrough, open the [public replay](https://srini2203.github.io/Enterprise-AI-Agent-Platform/), inspect the [architecture](docs/architecture.md), then review the [gateway](docs/llm-gateway.md) and [security boundaries](docs/security.md). The interactive dashboard requires authorized access.
+
 ## Documentation
 
+- [Documentation index](docs/README.md)
+- [API reference](docs/api-reference.md)
+- [Configuration](docs/configuration.md)
+- [Release and resume claim evidence](docs/resume-claims-validation.md)
 - [Architecture](docs/architecture.md)
 - [LLM Gateway walkthrough](docs/llm-gateway.md)
 - [RAG pipeline](docs/rag.md)

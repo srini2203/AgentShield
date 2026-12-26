@@ -87,7 +87,7 @@ The simulator database and platform database are separate concerns even when bot
 
 - RAG uses a deterministic feature-hashed embedder, not a pretrained semantic embedding model.
 - The incident application is a simulator with predefined scenarios, not an arbitrary production observability integration.
-- The Render Blueprint deploys the API and dashboard only; it does not deploy the full Compose platform.
+- The Render Blueprints deploy the API, dashboard and gateway. The full Compose observability stack is local.
 - Render's configured simulator database path is ephemeral, and remediation is disabled in the hosted demo.
 - Terraform checks validate infrastructure definitions; they do not provision cloud resources by themselves.
 
